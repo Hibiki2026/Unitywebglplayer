@@ -1,0 +1,374 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GAME HUB</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #10121c;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+
+header {
+  padding: 35px 6%;
+  background: linear-gradient(120deg,#5534c9,#1769c9);
+}
+
+header h1 {
+  margin: 0;
+  font-size: 38px;
+  letter-spacing: 3px;
+}
+
+header p { color: #ddd; }
+
+.container {
+  max-width: 1250px;
+  margin: auto;
+  padding: 30px 20px;
+}
+
+.search {
+  width: 100%;
+  padding: 16px;
+  border: 1px solid #363b50;
+  border-radius: 12px;
+  background: #1c2030;
+  color: white;
+  font-size: 16px;
+  margin-bottom: 30px;
+}
+
+.games {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(230px,1fr));
+  gap: 24px;
+}
+
+.game {
+  display: block;
+  background: #1c2030;
+  border: 1px solid #30364b;
+  border-radius: 16px;
+  overflow: hidden;
+  text-decoration: none;
+  color: white;
+  transition: .2s;
+}
+
+.game:hover {
+  transform: translateY(-5px);
+  border-color: #8177ff;
+  box-shadow: 0 10px 30px #0007;
+}
+
+.game-name {
+  padding: 15px 15px 12px;
+  font-size: 19px;
+  font-weight: bold;
+}
+
+.thumbnail {
+  width: 100%;
+  aspect-ratio: 16/9;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+
+.thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbnail .emoji {
+  font-size: 70px;
+  filter: drop-shadow(0 5px 8px #0008);
+}
+
+.game-description {
+  padding: 12px 15px 5px;
+  color: #aeb4c9;
+  font-size: 13px;
+}
+
+.click-count {
+  padding: 12px 15px 16px;
+  color: #a9b2d0;
+  font-size: 13px;
+}
+
+.click-count strong {
+  color: #72b5ff;
+  font-size: 19px;
+  margin-right: 4px;
+}
+
+.empty {
+  display: none;
+  text-align: center;
+  padding: 50px;
+  color: #999;
+}
+
+footer {
+  padding: 35px;
+  text-align: center;
+  color: #777;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>🎮 GAME HUB</h1>
+  <p>お気に入りのゲームを見つけよう！</p>
+</header>
+
+<div class="container">
+
+  <input
+    class="search"
+    id="search"
+    placeholder="🔍 ゲームを検索..."
+    oninput="renderGames()"
+  >
+
+  <h2>🎮 ゲーム一覧</h2>
+
+  <div class="games" id="games"></div>
+
+  <div class="empty" id="empty">
+    ゲームが見つかりませんでした。
+  </div>
+
+</div>
+
+<footer>GAME HUB</footer>
+
+<script>
+
+/* ==================================================
+   🎮🎮🎮 ゲーム追加場所 🎮🎮🎮
+
+   ゲームを追加するときは、この部分だけ編集！
+
+   id          : 他のゲームと重複しないID
+   name        : 自分で付けるゲーム名
+   url         : ゲームのURL
+   description : ゲームの説明
+   image       : 生成したサムネイル画像の場所
+   emoji       : 画像がない場合の絵文字
+   color       : 画像がない場合の背景色
+
+   ================================================== */
+
+const games = [
+
+  // ▼▼▼ ここから追加 ▼▼▼
+
+  {
+    id: "game001",
+    name: "ゲームサンプル1",
+    url: "https://example.com",
+    description: "ゲームの説明",
+    image: "images/game001.png",
+    emoji: "🚀",
+    color: "linear-gradient(135deg,#6441e8,#13a8df)"
+  },
+
+  {
+    id: "game002",
+    name: "ゲームサンプル2",
+    url: "https://example.com",
+    description: "ゲームの説明",
+    image: "images/game002.png",
+    emoji: "🏎️",
+    color: "linear-gradient(135deg,#e84343,#ed9b35)"
+  },
+
+  // ▲▲▲ ここまで追加 ▲▲▲
+
+];
+
+/* ==================================================
+   🌐 オンライン設定
+   GASのURLをここに貼り付ける
+   ================================================== */
+
+const GAS_URL = "ここにGASのウェブアプリURLを貼る";
+
+/* ==================================================
+   以下は基本的に変更不要
+   ================================================== */
+
+const counts = {};
+
+function requestGAS(action, ids, callback) {
+  if (!GAS_URL.startsWith("https://")) {
+    callback(null);
+    return;
+  }
+
+  const callbackName =
+    "gasCallback_" + Date.now() + "_" +
+    Math.random().toString(36).slice(2);
+
+  const script = document.createElement("script");
+
+  const params = new URLSearchParams({
+    action: action,
+    callback: callbackName
+  });
+
+  if (ids) params.set("ids", ids);
+
+  window[callbackName] = function(data) {
+    delete window[callbackName];
+    script.remove();
+    callback(data);
+  };
+
+  script.onerror = function() {
+    delete window[callbackName];
+    script.remove();
+    callback(null);
+  };
+
+  script.src = GAS_URL + "?" + params.toString();
+  document.body.appendChild(script);
+}
+
+function loadCounts() {
+  const ids = games.map(g => g.id).join(",");
+
+  if (!ids) return;
+
+  requestGAS("counts", ids, data => {
+    if (!data || !data.counts) return;
+
+    Object.assign(counts, data.counts);
+
+    document.querySelectorAll("[data-count-id]").forEach(el => {
+      const id = el.dataset.countId;
+      el.innerHTML =
+        "<strong>" + Number(counts[id] || 0).toLocaleString() +
+        "</strong> 回クリック";
+    });
+  });
+}
+
+function recordClick(id) {
+  requestGAS("click", id, data => {
+    if (!data || !data.ok) return;
+    counts[id] = data.count;
+    const el = document.querySelector(
+      '[data-count-id="' + id + '"]'
+    );
+
+    if (el) {
+      el.innerHTML =
+        "<strong>" + Number(data.count).toLocaleString() +
+        "</strong> 回クリック";
+    }
+  });
+}
+
+function renderGames() {
+  const area = document.getElementById("games");
+  const keyword =
+    document.getElementById("search").value.toLowerCase();
+
+  area.innerHTML = "";
+
+  const filtered = games.filter(game =>
+    game.name.toLowerCase().includes(keyword) ||
+    game.description.toLowerCase().includes(keyword)
+  );
+
+  filtered.forEach(game => {
+    const card = document.createElement("a");
+
+    card.className = "game";
+    card.href = game.url;
+    card.target = "_blank";
+    card.rel = "noopener noreferrer";
+
+    card.addEventListener("click", () => {
+      recordClick(game.id);
+    });
+
+    const name = document.createElement("div");
+    name.className = "game-name";
+    name.textContent = game.name;
+
+    const thumbnail = document.createElement("div");
+    thumbnail.className = "thumbnail";
+    thumbnail.style.background = game.color;
+
+    if (game.image) {
+      const img = document.createElement("img");
+      img.src = game.image;
+      img.alt = game.name;
+      img.onerror = () => {
+        img.remove();
+        const emoji = document.createElement("span");
+        emoji.className = "emoji";
+        emoji.textContent = game.emoji;
+        thumbnail.appendChild(emoji);
+      };
+      thumbnail.appendChild(img);
+    } else {
+      const emoji = document.createElement("span");
+      emoji.className = "emoji";
+      emoji.textContent = game.emoji;
+      thumbnail.appendChild(emoji);
+    }
+
+    const description = document.createElement("div");
+    description.className = "game-description";
+    description.textContent = game.description;
+
+    const count = document.createElement("div");
+    count.className = "click-count";
+    count.dataset.countId = game.id;
+    count.innerHTML =
+      "<strong>" +
+      Number(counts[game.id] || 0).toLocaleString() +
+      "</strong> 回クリック";
+
+    card.appendChild(name);
+    card.appendChild(thumbnail);
+    card.appendChild(description);
+    card.appendChild(count);
+
+    area.appendChild(card);
+  });
+
+  document.getElementById("empty").style.display =
+    filtered.length ? "none" : "block";
+
+  loadCounts();
+}
+
+renderGames();
+
+// 20秒ごとに全員の最新クリック数を取得
+setInterval(loadCounts, 20000);
+
+</script>
+
+</body>
+</html>
