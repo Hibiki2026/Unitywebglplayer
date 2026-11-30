@@ -1,7 +1,10 @@
-// GAME HUB 管理者用。既存のクリック集計GASとは別のプロジェクトに使用。
+// GAME HUB 統合版：既存のクリック数GASのコード.gsを全置換。既存デプロイを更新しURLを維持。
 // スクリプト プロパティ ADMIN_PASSWORD に管理者パスワードを設定する。
 // パスワードをHTML、URL、GitHubに書かない。
-const PREFIX = 'GAME_';
+const PREFIX = 'GAME_LINK_';
+const COUNT_PREFIX = 'GAME_COUNT_';
+const BUILTIN_IDS = ['benkiotoko','vrcraft'];
+const SESSION_SECONDS = 900;
 const LOCK_MS = 15 * 60 * 1000;
 
 function doGet(e) {
@@ -11,16 +14,48 @@ function doGet(e) {
       .setTitle('GAME HUB 管理者')
       .addMetaTag('viewport', 'width=device-width, initial-scale=1');
   }
-  const games = Object.entries(PropertiesService.getScriptProperties().getProperties())
-    .filter(([key]) => key.startsWith(PREFIX))
-    .map(([, value]) => { try { return JSON.parse(value); } catch (_) { return null; } })
-    .filter(g => g && /^added_[a-f0-9]{32}$/.test(g.id))
-    .sort((a,b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    .map(g => ({id:g.id,name:g.name,url:g.url,description:g.description,image:g.image||'',emoji:'🎮',color:'#344e80'}));
-  const json = JSON.stringify({ok:true,games:games}).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
-  if (p.callback) {
-    if (!/^gameHubList_[a-zA-Z0-9_]{1,80}$/.test(p.callback)) return ContentService.createTextOutput('Invalid callback');
-    return ContentService.createTextOutput(p.callback+'('+json+');').setMimeType(ContentService.MimeType.JAVASCRIPT);
+  // JSONPは単一のJavaScript識別子のみ。公開データ以外は返さない。
+  const callback = p.callback || '';
+  if (callback && !/^[a-zA-Z_$][a-zA-Z0-9_$]{0,119}$/.test(callback)) {
+    return ContentService.createTextOutput('Invalid callback');
+  }
+  let result;
+  const props = PropertiesService.getScriptProperties();
+  if (p.action === 'counts') {
+    const counts = Object.create(null);
+    const ids = (p.ids || '').split(',').filter(id => /^[a-zA-Z0-9_-]{1,80}$/.test(id)).slice(0,150);
+    ids.forEach(id => { counts[id] = Number(props.getProperty(COUNT_PREFIX+id)||0); });
+    result = {ok:true,counts:counts};
+  } else if (p.action === 'click') {
+    const id = p.ids || '';
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) {
+      result = {ok:false};
+    } else {
+      result = locked_(store => {
+        // 既存ゲームと登録済みゲームだけ記録し、無関係なキーの大量作成を防ぐ。
+        if (!BUILTIN_IDS.includes(id) && !(/^added_[a-f0-9]{32}$/.test(id) && store.getProperty(PREFIX+id))) {
+          return {ok:false};
+        }
+        const key = COUNT_PREFIX+id;
+        const count = Number(store.getProperty(key)||0)+1;
+        store.setProperty(key,String(count));
+        return {ok:true,id:id,count:count};
+      });
+    }
+  } else if (p.action === 'games') {
+    const games = Object.entries(props.getProperties())
+      .filter(([key]) => key.startsWith(PREFIX))
+      .map(([,value]) => { try { return JSON.parse(value); } catch (_) { return null; } })
+      .filter(g => g && /^added_[a-f0-9]{32}$/.test(g.id))
+      .sort((a,b) => a.createdAt-b.createdAt || a.id.localeCompare(b.id))
+      .map(g => ({id:g.id,name:g.name,url:g.url,description:g.description,image:g.image||'',emoji:'🎮',color:'#344e80'}));
+    result = {ok:true,games:games};
+  } else {
+    result = {ok:false};
+  }
+  const json = JSON.stringify(result).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+  if (callback) {
+    return ContentService.createTextOutput(callback+'('+json+');').setMimeType(ContentService.MimeType.JAVASCRIPT);
   }
   return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
@@ -56,7 +91,34 @@ function verify_(props,password) {
   return {ok:true};
 }
 
-function loginAdmin(password) { return locked_(props=>verify_(props,password)); }
+function digest_(value) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,value,Utilities.Charset.UTF_8)
+    .map(b => ('0'+((b+256)%256).toString(16)).slice(-2)).join('');
+}
+function sessionKey_(token) {
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return '';
+  return 'admin_session_'+digest_(token);
+}
+function loginAdmin(password) {
+  return locked_(props=>{
+    const auth = verify_(props,password);
+    if (!auth.ok) return auth;
+    const token = (Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'').toLowerCase();
+    const secret = props.getProperty('ADMIN_PASSWORD');
+    CacheService.getScriptCache().put(sessionKey_(token),digest_(secret),SESSION_SECONDS);
+    return {ok:true,token:token};
+  });
+}
+function sessionValid_(props,token) {
+  const key=sessionKey_(token),secret=props.getProperty('ADMIN_PASSWORD');
+  if (!key || !secret) return false;
+  return CacheService.getScriptCache().get(key) === digest_(secret);
+}
+function logoutAdmin(token) {
+  const key=sessionKey_(token);
+  if(key) CacheService.getScriptCache().remove(key);
+  return {ok:true};
+}
 
 function url_(value,optional) {
   const s = typeof value === 'string' ? value.trim() : '';
@@ -66,10 +128,9 @@ function url_(value,optional) {
   return s;
 }
 
-function addGame(password,input) {
+function addGame(token,input) {
   return locked_(props=>{
-    const auth=verify_(props,password);
-    if (!auth.ok) return auth;
+    if (!sessionValid_(props,token)) return {ok:false,expired:true,error:'ログインの有効期限が切れました。再ログインしてください。'};
     if (!input || typeof input!=='object') return {ok:false,error:'入力が不正です。'};
     const name=typeof input.name==='string'?input.name.trim():'';
     const description=typeof input.description==='string'?input.description.trim():'';
@@ -110,7 +171,7 @@ dialog{width:min(700px,calc(100% - 24px));max-height:calc(100vh - 24px);max-heig
 <label for="password">パスワード</label><input id="password" type="password" required maxlength="256" autocomplete="current-password">
 <p id="loginStatus" class="status" role="status"></p><div class="actions"><button id="loginButton" class="primary" type="submit">ログイン</button></div></form></section>
 <section id="dashboard" hidden><div class="top"><h1>管理者画面</h1><button id="logout" type="button">ログアウト</button></div>
-<div class="panel"><h2>ゲーム一覧の管理</h2><p>新しいゲームは公開一覧の末尾に追加されます。</p><button id="openAdd" class="primary" type="button">＋ リンクを追加</button><p id="dashboardStatus" class="status" role="status"></p><p>登録後、GAME HUB のタブへ戻ってください。</p></div></section>
+<div class="panel"><h2>ゲーム一覧の管理</h2><p>新しいゲームは公開一覧の末尾に追加されます。</p><button id="openAdd" class="primary" type="button">＋ リンクを追加</button><p id="dashboardStatus" class="status" role="status"></p><p>登録後、GAME HUB のタブへ戻ると一覧が更新されます。</p></div></section>
 <dialog id="addDialog"><form id="addForm"><h2>リンクを追加</h2>
 <label for="name">タイトル</label><input id="name" required maxlength="100" placeholder="ゲーム名">
 <label for="url">URL</label><input id="url" required type="url" maxlength="1500" placeholder="https://example.com">
@@ -121,10 +182,11 @@ dialog{width:min(700px,calc(100% - 24px));max-height:calc(100vh - 24px);max-heig
 (function(){
 'use strict';
 const el=id=>document.getElementById(id);
-let password='',timer=null,revision=0;
+let token='',timer=null,revision=0;
 function status(id,text,error){el(id).textContent=text||'';el(id).classList.toggle('error',!!error)}
 function logout(message){
-  revision++;password='';clearTimeout(timer);timer=null;
+  revision++;const previous=token;token='';clearTimeout(timer);timer=null;
+  if(previous) google.script.run.withFailureHandler(()=>{}).logoutAdmin(previous);
   el('password').value='';el('loginButton').disabled=false;el('saveButton').disabled=false;el('cancelAdd').disabled=false;
   if(el('addDialog').open)el('addDialog').close();
   el('addForm').reset();el('dashboard').hidden=true;el('loginPanel').hidden=false;
@@ -137,25 +199,27 @@ el('loginForm').addEventListener('submit',e=>{
     if(request!==revision)return;
     el('loginButton').disabled=false;
     if(!result||!result.ok){status('loginStatus',result&&result.error||'認証に失敗しました。',true);return}
-    password=supplied;el('loginPanel').hidden=true;el('dashboard').hidden=false;
+    if(typeof result.token!=='string'){status('loginStatus','認証に失敗しました。',true);return}
+    token=result.token;el('loginPanel').hidden=true;el('dashboard').hidden=false;
     timer=setTimeout(()=>logout('15分経過したためログアウトしました。'),15*60*1000);
   }).withFailureHandler(()=>{if(request!==revision)return;el('loginButton').disabled=false;status('loginStatus','通信に失敗しました。',true)}).loginAdmin(supplied);
 });
 el('logout').addEventListener('click',()=>logout('ログアウトしました。'));
-el('openAdd').addEventListener('click',()=>{if(!password)return;status('addStatus','');el('addDialog').showModal();el('name').focus()});
+el('openAdd').addEventListener('click',()=>{if(!token)return;status('addStatus','');el('addDialog').showModal();el('name').focus()});
 el('cancelAdd').addEventListener('click',()=>{if(!el('saveButton').disabled)el('addDialog').close()});
 el('addDialog').addEventListener('cancel',e=>{if(el('saveButton').disabled)e.preventDefault()});
 el('addForm').addEventListener('submit',e=>{
-  e.preventDefault();if(!password||el('saveButton').disabled)return;
+  e.preventDefault();if(!token||el('saveButton').disabled)return;
   const request=revision,data={name:el('name').value,url:el('url').value,description:el('description').value,image:el('image').value};
   el('saveButton').disabled=true;el('cancelAdd').disabled=true;status('addStatus','保存中…');
   const finish=()=>{el('saveButton').disabled=false;el('cancelAdd').disabled=false};
   google.script.run.withSuccessHandler(result=>{
     if(request!==revision)return;finish();
+    if(result&&result.expired){logout(result.error);return}
     if(!result||!result.ok){status('addStatus',result&&result.error||'保存に失敗しました。',true);return}
     el('addForm').reset();el('addDialog').close();status('dashboardStatus','「'+data.name+'」を保存しました。');
-  }).withFailureHandler(()=>{if(request!==revision)return;finish();status('addStatus','通信に失敗しました。再登録前に一覧を確認してください。',true)}).addGame(password,data);
+  }).withFailureHandler(()=>{if(request!==revision)return;finish();status('addStatus','通信に失敗しました。再登録前に一覧を確認してください。',true)}).addGame(token,data);
 });
-window.addEventListener('pagehide',()=>logout(''));
+window.addEventListener('pagehide',()=>{if(token)logout('')});
 })();
 </script></body></html>`;
