@@ -226,27 +226,80 @@ function safeHttps(value) {
     return u.protocol === "https:" && !u.username && !u.password ? u.href : "";
   } catch (_) { return ""; }
 }
+const thumbnailCache = new Map();
+function safeImage(value) {
+  if (value === "benkiotoko.png" || value === "vrcraft.png") return value;
+  return safeHttps(value);
+}
+function getThumbnail(game, callback) {
+  if (!game.thumbVersion) { callback(safeImage(game.image)); return; }
+  const key = game.id + ":" + game.thumbVersion;
+  if (!thumbnailCache.has(key)) {
+    const p = new Promise(resolve => {
+      requestGAS("thumbnail", key, data => {
+        const img = data && data.image;
+        if (data && data.ok && data.version === game.thumbVersion &&
+            typeof img === "string" && img.length <= 120030 &&
+            /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(img)) resolve(img);
+        else { thumbnailCache.delete(key); resolve(""); }
+      });
+    });
+    thumbnailCache.set(key, p);
+  }
+  thumbnailCache.get(key).then(callback);
+}
 function refreshGames() {
   if (refreshing) return;
   refreshing = true;
   requestGAS("games", "", data => {
     refreshing = false;
     if (!data || !data.ok || !Array.isArray(data.games)) return;
-    const seen = new Set(baseGames.map(g => g.id));
-    const added = [];
+    const builtin = new Map(baseGames.map(g => [g.id, g]));
+    const seen = new Set(), overrides = new Map(), added = [];
     for (const g of data.games) {
-      if (!g || !/^added_[a-f0-9]{32}$/.test(g.id) || seen.has(g.id) ||
-          typeof g.name !== "string" || typeof g.description !== "string") continue;
+      if (!g || typeof g.id !== "string" ||
+          (!builtin.has(g.id) && !/^added_[a-f0-9]{32}$/.test(g.id)) ||
+          seen.has(g.id) || typeof g.name !== "string" || typeof g.description !== "string") continue;
       const url = safeHttps(g.url);
       if (!url) continue;
       seen.add(g.id);
-      added.push({id:g.id,name:g.name,url,description:g.description,image:safeHttps(g.image),emoji:"🎮",color:"#344e80"});
+      const base = builtin.get(g.id);
+      const item = {id:g.id,name:g.name,url,description:g.description,
+        image:safeImage(g.image),emoji:base ? base.emoji || "🎮" : "🎮",
+        color:base ? base.color || "#344e80" : "#344e80",
+        thumbVersion:typeof g.thumbVersion === "string" && /^[a-f0-9]{32}$/.test(g.thumbVersion) ? g.thumbVersion : ""};
+      if (base) overrides.set(g.id,item); else added.push(item);
     }
-    const next = baseGames.concat(added);
-    if (JSON.stringify(next) !== JSON.stringify(games)) {
-      games = next;
-      renderGames();
+    const next = baseGames.map(g => overrides.get(g.id) || g).concat(added);
+    const currentKeys=new Set(next.filter(g=>g.thumbVersion).map(g=>g.id+":"+g.thumbVersion));
+    for(const key of thumbnailCache.keys())if(!currentKeys.has(key))thumbnailCache.delete(key);
+    if (JSON.stringify(next) !== JSON.stringify(games)) { games = next; renderGames(); }
+    else {
+      document.querySelectorAll("[data-thumb-retry]").forEach(el=>{
+        const game=games.find(g=>g.id===el.dataset.thumbRetry);
+        if(game)paintThumbnail(el,game);
+      });
     }
+  });
+}
+function paintThumbnail(thumbnail, game) {
+  thumbnail.replaceChildren();
+  delete thumbnail.dataset.thumbRetry;
+  const fallback = () => {
+    thumbnail.replaceChildren();
+    const emoji=document.createElement("span");
+    emoji.className="emoji";
+    emoji.textContent=game.emoji||"🎮";
+    thumbnail.appendChild(emoji);
+  };
+  fallback();
+  getThumbnail(game,src=>{
+    if(!thumbnail.isConnected)return;
+    if(!src){if(game.thumbVersion)thumbnail.dataset.thumbRetry=game.id;return;}
+    const img=document.createElement("img");
+    img.alt=game.name;
+    img.onerror=()=>{fallback();if(game.thumbVersion){thumbnailCache.delete(game.id+":"+game.thumbVersion);thumbnail.dataset.thumbRetry=game.id;}};
+    thumbnail.replaceChildren(img);img.src=src;
   });
 }
 
@@ -353,24 +406,7 @@ function renderGames() {
     thumbnail.className = "thumbnail";
     thumbnail.style.background = game.color || '#344e80';
 
-    if (game.image) {
-      const img = document.createElement("img");
-      img.src = game.image;
-      img.alt = game.name;
-      img.onerror = () => {
-        img.remove();
-        const emoji = document.createElement("span");
-        emoji.className = "emoji";
-        emoji.textContent = game.emoji || '🎮';
-        thumbnail.appendChild(emoji);
-      };
-      thumbnail.appendChild(img);
-    } else {
-      const emoji = document.createElement("span");
-      emoji.className = "emoji";
-      emoji.textContent = game.emoji || '🎮';
-      thumbnail.appendChild(emoji);
-    }
+    // Paint after the card has been attached to the document.
 
     const description = document.createElement("div");
     description.className = "game-description";
@@ -390,6 +426,7 @@ function renderGames() {
     card.appendChild(count);
 
     area.appendChild(card);
+    paintThumbnail(thumbnail, game);
   });
 
   document.getElementById("empty").style.display =
