@@ -127,6 +127,9 @@ footer {
   color: #777;
 }
 
+.admin-link{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));right:14px;z-index:10;color:#bec6dc;background:#1c2030;border:1px solid #363b50;border-radius:9px;padding:9px 12px;font-size:12px;text-decoration:none;box-shadow:0 3px 12px #0005}
+.admin-link:hover,.admin-link:focus-visible{color:white;border-color:#8177ff}
+footer{padding-bottom:70px}
 </style>
 </head>
 
@@ -157,6 +160,7 @@ footer {
 </div>
 
 <footer>GAME HUB</footer>
+<a id="adminLink" class="admin-link" target="_blank" rel="noopener noreferrer">🔒 管理者</a>
 
 <script>
 
@@ -175,7 +179,7 @@ footer {
 
    ================================================== */
 
-const games = [
+const baseGames = [
 
   // ▼▼▼ ここから追加 ▼▼▼
 {
@@ -211,7 +215,40 @@ const GAS_URL = "https://script.google.com/macros/s/AKfycbwepzh_4fIHekryJuRwoGx8
    以下は基本的に変更不要
    ================================================== */
 
-const counts = {};
+let games = baseGames.slice();
+const counts = Object.create(null);
+document.getElementById("adminLink").href = GAS_URL + "?action=admin";
+let refreshing = false;
+function safeHttps(value) {
+  if(typeof value !== "string") return "";
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && !u.username && !u.password ? u.href : "";
+  } catch (_) { return ""; }
+}
+function refreshGames() {
+  if (refreshing) return;
+  refreshing = true;
+  requestGAS("games", "", data => {
+    refreshing = false;
+    if (!data || !data.ok || !Array.isArray(data.games)) return;
+    const seen = new Set(baseGames.map(g => g.id));
+    const added = [];
+    for (const g of data.games) {
+      if (!g || !/^added_[a-f0-9]{32}$/.test(g.id) || seen.has(g.id) ||
+          typeof g.name !== "string" || typeof g.description !== "string") continue;
+      const url = safeHttps(g.url);
+      if (!url) continue;
+      seen.add(g.id);
+      added.push({id:g.id,name:g.name,url,description:g.description,image:safeHttps(g.image),emoji:"🎮",color:"#344e80"});
+    }
+    const next = baseGames.concat(added);
+    if (JSON.stringify(next) !== JSON.stringify(games)) {
+      games = next;
+      renderGames();
+    }
+  });
+}
 
 function requestGAS(action, ids, callback) {
   if (!GAS_URL.startsWith("https://")) {
@@ -232,17 +269,18 @@ function requestGAS(action, ids, callback) {
 
   if (ids) params.set("ids", ids);
 
-  window[callbackName] = function(data) {
+  let done = false;
+  const timeout = setTimeout(() => finish(null), 15000);
+  function finish(data) {
+    if (done) return;
+    done = true;
+    clearTimeout(timeout);
     delete window[callbackName];
     script.remove();
     callback(data);
-  };
-
-  script.onerror = function() {
-    delete window[callbackName];
-    script.remove();
-    callback(null);
-  };
+  }
+  window[callbackName] = finish;
+  script.onerror = () => finish(null);
 
   script.src = GAS_URL + "?" + params.toString();
   document.body.appendChild(script);
@@ -313,7 +351,7 @@ function renderGames() {
 
     const thumbnail = document.createElement("div");
     thumbnail.className = "thumbnail";
-    thumbnail.style.background = game.color;
+    thumbnail.style.background = game.color || '#344e80';
 
     if (game.image) {
       const img = document.createElement("img");
@@ -323,14 +361,14 @@ function renderGames() {
         img.remove();
         const emoji = document.createElement("span");
         emoji.className = "emoji";
-        emoji.textContent = game.emoji;
+        emoji.textContent = game.emoji || '🎮';
         thumbnail.appendChild(emoji);
       };
       thumbnail.appendChild(img);
     } else {
       const emoji = document.createElement("span");
       emoji.className = "emoji";
-      emoji.textContent = game.emoji;
+      emoji.textContent = game.emoji || '🎮';
       thumbnail.appendChild(emoji);
     }
 
@@ -361,9 +399,14 @@ function renderGames() {
 }
 
 renderGames();
+refreshGames();
 
-// 20秒ごとに全員の最新クリック数を取得
-setInterval(loadCounts, 20000);
+// 登録順を維持しながら全員の最新データを取得。
+setInterval(() => { refreshGames(); loadCounts(); }, 20000);
+window.addEventListener("focus", refreshGames);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshGames();
+});
 
 </script>
 
