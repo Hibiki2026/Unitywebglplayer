@@ -239,6 +239,13 @@ const GAS_URL = "https://script.google.com/macros/s/AKfycbwepzh_4fIHekryJuRwoGx8
    以下は基本的に変更不要
    ================================================== */
 
+// These three cards now have editable records in GAME HUB Admin.
+// Keep the static entries as offline defaults and keep their original click totals.
+const adminGameAliases = new Map(Object.entries({
+  "added_2f7b93b7a64f42368da7120cfc63d03a": "plateau-drive",
+  "added_1e60b9ceb9944da5a22a33bac878edf8": "p2vehicle",
+  "added_8755def2196f44c999122262ed76b3bb": "bumper-ball"
+}));
 let games = baseGames.slice();
 const counts = Object.create(null);
 document.getElementById("adminLink").href = GAS_URL + "?action=admin";
@@ -288,12 +295,13 @@ function refreshGames() {
       const url = safeHttps(g.url);
       if (!url) continue;
       seen.add(g.id);
-      const base = builtin.get(g.id);
-      const item = {id:g.id,name:g.name,url,description:g.description,
+      const legacyId = adminGameAliases.get(g.id);
+      const base = builtin.get(legacyId || g.id);
+      const item = {id:g.id,legacyId,name:g.name,url,description:g.description,
         image:safeImage(g.image),emoji:base ? base.emoji || "🎮" : "🎮",
         color:base ? base.color || "#344e80" : "#344e80",
         thumbVersion:typeof g.thumbVersion === "string" && /^[a-f0-9]{32}$/.test(g.thumbVersion) ? g.thumbVersion : ""};
-      if (base) overrides.set(g.id,item); else added.push(item);
+      if (base) overrides.set(base.id,item); else added.push(item);
     }
     const next = baseGames.map(g => overrides.get(g.id) || g).concat(added);
     const currentKeys=new Set(next.filter(g=>g.thumbVersion).map(g=>g.id+":"+g.thumbVersion));
@@ -365,8 +373,12 @@ function requestGAS(action, ids, callback) {
   document.body.appendChild(script);
 }
 
+function displayCount(game) {
+  return Number(counts[game.id] || 0) + (game.legacyId ? Number(counts[game.legacyId] || 0) : 0);
+}
+
 function loadCounts() {
-  const ids = games.map(g => g.id).join(",");
+  const ids = Array.from(new Set(games.flatMap(g => g.legacyId ? [g.id, g.legacyId] : [g.id]))).join(",");
 
   if (!ids) return;
 
@@ -376,9 +388,10 @@ function loadCounts() {
     Object.assign(counts, data.counts);
 
     document.querySelectorAll("[data-count-id]").forEach(el => {
-      const id = el.dataset.countId;
+      const game = games.find(g => g.id === el.dataset.countId);
+      if (!game) return;
       el.innerHTML =
-        "<strong>" + Number(counts[id] || 0).toLocaleString() +
+        "<strong>" + displayCount(game).toLocaleString() +
         "</strong> 回クリック";
     });
   });
@@ -392,9 +405,10 @@ function recordClick(id) {
       '[data-count-id="' + id + '"]'
     );
 
-    if (el) {
+    const game = games.find(g => g.id === id);
+    if (el && game) {
       el.innerHTML =
-        "<strong>" + Number(data.count).toLocaleString() +
+        "<strong>" + displayCount(game).toLocaleString() +
         "</strong> 回クリック";
     }
   });
@@ -443,7 +457,7 @@ function renderGames() {
     count.dataset.countId = game.id;
     count.innerHTML =
       "<strong>" +
-      Number(counts[game.id] || 0).toLocaleString() +
+      displayCount(game).toLocaleString() +
       "</strong> 回クリック";
 
     card.appendChild(name);
