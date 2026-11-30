@@ -1,62 +1,101 @@
-// GAME HUB 統合版：既存のクリック数GASのコード.gsを全置換。既存デプロイを更新しURLを維持。
-// スクリプト プロパティ ADMIN_PASSWORD に管理者パスワードを設定する。
-// パスワードをHTML、URL、GitHubに書かない。
+// GAME HUB 統合版。既存GASのコード.gsを全置換し、デプロイを管理から同じURLを更新。
+// ADMIN_PASSWORD はスクリプトプロパティのまま維持。GitHubには書かない。
+// 画像のアップロードには、実行ユーザー自身のGoogle Driveへの保存権限が必要。
 const PREFIX = 'GAME_LINK_';
 const COUNT_PREFIX = 'GAME_COUNT_';
-const BUILTIN_IDS = ['benkiotoko','vrcraft'];
 const SESSION_SECONDS = 900;
 const LOCK_MS = 15 * 60 * 1000;
+const MAX_THUMB_BASE64 = 120000;
+const BUILTIN_GAMES = [
 
+  // ▼▼▼ ここから追加 ▼▼▼
+{
+  id: "benkiotoko",
+  name: "BenkiOtoko",
+  url: "https://bakuon.xsrv.jp/bakumatsu_work/benkiotoko_webgl_v3/",
+  description: "ラバーカップ（スッポン）をグルグル回して壁に引っ掛け、建物や障害物を登っていく3Dアクションゲーム！",
+  image: "benkiotoko.png",
+  emoji: "🚽",
+  color: "#8e44ad"
+},
+
+{
+  id: "vrcraft",
+  name: "VR Craft",
+  url: "https://www.kanazawa-it.ac.jp/challengelab/contents/VRCraft/index.html",
+  description: "VR空間を舞台にしたアスレチックゲーム。",
+  image: "vrcraft.png"
+},
+
+  // ▲▲▲ ここまで追加 ▲▲▲
+
+];
+const BUILTIN_IDS = BUILTIN_GAMES.map(g=>g.id);
+
+function validId_(id) {
+  return typeof id === 'string' && (BUILTIN_IDS.includes(id) || /^added_[a-f0-9]{32}$/.test(id));
+}
+function storedGame_(props,id) {
+  if(!validId_(id)) return null;
+  try {
+    const raw=props.getProperty(PREFIX+id);
+    const data=raw?JSON.parse(raw):null;
+    return data&&data.id===id?data:null;
+  } catch (_) {return null;}
+}
+function gameById_(props,id) {
+  const base=BUILTIN_GAMES.find(g=>g.id===id);
+  const saved=storedGame_(props,id);
+  if(base) return Object.assign({createdAt:0,revision:0},base,saved||{});
+  return saved?Object.assign({emoji:'🎮',color:'#344e80',revision:0},saved):null;
+}
+function games_(props) {
+  const all=props.getProperties();
+  const builtin=BUILTIN_IDS.map(id=>gameById_(props,id));
+  const added=Object.keys(all).filter(k=>k.startsWith(PREFIX+'added_'))
+    .map(k=>{try{return JSON.parse(all[k]);}catch(_){return null;}})
+    .filter(g=>g&&/^added_[a-f0-9]{32}$/.test(g.id))
+    .sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id))
+    .map(g=>Object.assign({emoji:'🎮',color:'#344e80',revision:0},g));
+  return builtin.concat(added);
+}
+function publicGame_(g) {
+  return {id:g.id,name:g.name,url:g.url,description:g.description,image:g.image||'',
+    emoji:g.emoji||'🎮',color:g.color||'#344e80',
+    thumbVersion:g.thumbVersion||'',revision:Number(g.revision||0)};
+}
+function counts_(props,ids) {
+  const all=props.getProperties();
+  const result=Object.create(null);
+  ids.forEach(id=>{if(/^[a-zA-Z0-9_-]{1,80}$/.test(id))result[id]=Number(all[COUNT_PREFIX+id]||0);});
+  return result;
+}
 function doGet(e) {
-  const p = (e && e.parameter) || {};
-  if (p.action === 'admin') {
-    return HtmlService.createHtmlOutput(ADMIN_HTML)
-      .setTitle('GAME HUB 管理者')
-      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
-  }
-  // JSONPは単一のJavaScript識別子のみ。公開データ以外は返さない。
-  const callback = p.callback || '';
-  if (callback && !/^[a-zA-Z_$][a-zA-Z0-9_$]{0,119}$/.test(callback)) {
+  const p=(e&&e.parameter)||{};
+  if(p.action==='admin')return HtmlService.createHtmlOutput(ADMIN_HTML)
+    .setTitle('GAME HUB 管理者').addMetaTag('viewport','width=device-width, initial-scale=1');
+  const callback=p.callback||'';
+  if(callback&&!/^[a-zA-Z_$][a-zA-Z0-9_$]{0,119}$/.test(callback))
     return ContentService.createTextOutput('Invalid callback');
-  }
   let result;
-  const props = PropertiesService.getScriptProperties();
-  if (p.action === 'counts') {
-    const counts = Object.create(null);
-    const ids = (p.ids || '').split(',').filter(id => /^[a-zA-Z0-9_-]{1,80}$/.test(id)).slice(0,150);
-    ids.forEach(id => { counts[id] = Number(props.getProperty(COUNT_PREFIX+id)||0); });
-    result = {ok:true,counts:counts};
-  } else if (p.action === 'click') {
-    const id = p.ids || '';
-    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) {
-      result = {ok:false};
-    } else {
-      result = locked_(store => {
-        // 既存ゲームと登録済みゲームだけ記録し、無関係なキーの大量作成を防ぐ。
-        if (!BUILTIN_IDS.includes(id) && !(/^added_[a-f0-9]{32}$/.test(id) && store.getProperty(PREFIX+id))) {
-          return {ok:false};
-        }
-        const key = COUNT_PREFIX+id;
-        const count = Number(store.getProperty(key)||0)+1;
-        store.setProperty(key,String(count));
-        return {ok:true,id:id,count:count};
-      });
-    }
-  } else if (p.action === 'games') {
-    const games = Object.entries(props.getProperties())
-      .filter(([key]) => key.startsWith(PREFIX))
-      .map(([,value]) => { try { return JSON.parse(value); } catch (_) { return null; } })
-      .filter(g => g && /^added_[a-f0-9]{32}$/.test(g.id))
-      .sort((a,b) => a.createdAt-b.createdAt || a.id.localeCompare(b.id))
-      .map(g => ({id:g.id,name:g.name,url:g.url,description:g.description,image:g.image||'',emoji:'🎮',color:'#344e80'}));
-    result = {ok:true,games:games};
-  } else {
-    result = {ok:false};
-  }
-  const json = JSON.stringify(result).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
-  if (callback) {
-    return ContentService.createTextOutput(callback+'('+json+');').setMimeType(ContentService.MimeType.JAVASCRIPT);
-  }
+  const props=PropertiesService.getScriptProperties();
+  if(p.action==='counts'){
+    result={ok:true,counts:counts_(props,(p.ids||'').split(',').slice(0,150))};
+  }else if(p.action==='click'){
+    const id=p.ids||'';
+    result=locked_(store=>{
+      if(!validId_(id)||!gameById_(store,id))return {ok:false};
+      const key=COUNT_PREFIX+id,count=Number(store.getProperty(key)||0)+1;
+      store.setProperty(key,String(count));return {ok:true,id:id,count:count};
+    });
+  }else if(p.action==='games'){
+    result={ok:true,games:games_(props).map(publicGame_)};
+  }else if(p.action==='thumbnail'){
+    const parts=(p.ids||'').split(':');
+    result=getGameThumbnail(parts[0],parts[1]);
+  }else{result={ok:false};}
+  const json=JSON.stringify(result).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+  if(callback)return ContentService.createTextOutput(callback+'('+json+');').setMimeType(ContentService.MimeType.JAVASCRIPT);
   return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -128,98 +167,361 @@ function url_(value,optional) {
   return s;
 }
 
-function addGame(token,input) {
+
+function getAdminGames(token) {
+  const props=PropertiesService.getScriptProperties();
+  if(!sessionValid_(props,token))return {ok:false,expired:true,error:'再ログインしてください。'};
+  const games=games_(props);
+  return {ok:true,games:games.map(publicGame_),counts:counts_(props,games.map(g=>g.id))};
+}
+function imageFolder_(props) {
+  const existing=props.getProperty('GAME_THUMB_FOLDER_ID');
+  if(existing)return DriveApp.getFolderById(existing);
+  const folder=DriveApp.createFolder('GAME HUB thumbnails');
+  props.setProperty('GAME_THUMB_FOLDER_ID',folder.getId());
+  return folder;
+}
+function jpegBytes_(base64) {
+  if(typeof base64!=='string'||base64.length>MAX_THUMB_BASE64||base64.length<16||
+    base64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64))throw new Error('invalid image');
+  const bytes=Utilities.base64Decode(base64);
+  const n=bytes.length;
+  const u=i=>(bytes[i]+256)%256;
+  if(n<8||n>90000||u(0)!==255||u(1)!==216||u(2)!==255||u(n-2)!==255||u(n-1)!==217)
+    throw new Error('invalid jpeg');
+  return bytes;
+}
+// 公開画像のみ配信する。ファイルIDを直接指定できない。
+function getGameThumbnail(id,version) {
+  if(!validId_(id)||typeof version!=='string'||!/^[a-f0-9]{32}$/.test(version))return {ok:false};
+  const props=PropertiesService.getScriptProperties(),g=gameById_(props,id);
+  if(!g||g.thumbVersion!==version||!g.thumbnailFile)return {ok:false};
+  try{
+    const blob=DriveApp.getFileById(g.thumbnailFile).getBlob();
+    const bytes=blob.getBytes();
+    if(bytes.length>90000)return {ok:false};
+    const data=Utilities.base64Encode(bytes);
+    jpegBytes_(data);
+    return {ok:true,id:id,version:version,image:'data:image/jpeg;base64,'+data};
+  }catch(_){return {ok:false};}
+}
+function saveGame(token,input) {
   return locked_(props=>{
-    if (!sessionValid_(props,token)) return {ok:false,expired:true,error:'ログインの有効期限が切れました。再ログインしてください。'};
-    if (!input || typeof input!=='object') return {ok:false,error:'入力が不正です。'};
+    if(!sessionValid_(props,token))return {ok:false,expired:true,error:'ログインの有効期限が切れました。再ログインしてください。'};
+    if(!input||typeof input!=='object')return {ok:false,error:'入力が不正です。'};
+    const editing=typeof input.id==='string'&&input.id!=='';
+    const old=editing?gameById_(props,input.id):null;
+    if(editing&&!old)return {ok:false,error:'ゲームが見つかりません。'};
+    if(editing&&Number(input.revision||0)!==Number(old.revision||0))
+      return {ok:false,error:'他の編集が反映されています。閉じて一覧を更新してから編集してください。'};
     const name=typeof input.name==='string'?input.name.trim():'';
     const description=typeof input.description==='string'?input.description.trim():'';
-    if (!name || name.length>100 || !description || description.length>600) return {ok:false,error:'タイトルと説明文を入力してください。'};
-    let url,image;
-    try {url=url_(input.url,false);image=url_(input.image,true);}
-    catch (_) {return {ok:false,error:'有効なHTTPS URLを入力してください。'};}
-    if(Object.keys(props.getProperties()).filter(k=>k.startsWith(PREFIX)).length>=100) return {ok:false,error:'登録上限（追加100件）に達しました。'};
-    const id='added_'+Utilities.getUuid().replace(/-/g,'').toLowerCase();
-    const createdAt=Math.max(Date.now(),Number(props.getProperty('LAST_ADDED_AT')||0)+1);
-    const game={id,name,url,description,image,createdAt};
-    const serialized=JSON.stringify(game);
-    if(Utilities.newBlob(serialized).getBytes().length>4000)return {ok:false,error:'入力が長すぎます。短くしてください。'};
-    props.setProperties({[PREFIX+id]:serialized,LAST_ADDED_AT:String(createdAt)});
-    return {ok:true,id:id};
+    if(!name||name.length>100||!description||description.length>600)
+      return {ok:false,error:'タイトル（100文字以内）と説明文（600文字以内）を入力してください。'};
+    let url;
+    try{url=url_(input.url,false);}catch(_){return {ok:false,error:'ゲームのURLは有効なHTTPS URLを入力してください。'};}
+    if(!editing&&Object.keys(props.getProperties()).filter(k=>k.startsWith(PREFIX+'added_')).length>=100)
+      return {ok:false,error:'登録上限（追加100件）に達しました。'};
+    const id=editing?old.id:'added_'+Utilities.getUuid().replace(/-/g,'').toLowerCase();
+    const createdAt=editing?Number(old.createdAt||0):Math.max(Date.now(),Number(props.getProperty('LAST_ADDED_AT')||0)+1);
+    const game={id:id,name:name,url:url,description:description,createdAt:createdAt,
+      emoji:old&&old.emoji||'🎮',color:old&&old.color||'#344e80',revision:Number(old&&old.revision||0)+1,
+      image:old&&old.image||'',thumbnailFile:old&&old.thumbnailFile||'',thumbVersion:old&&old.thumbVersion||''};
+    const mode=input.imageMode||'keep';
+    let bytes=null;
+    if(mode==='url'){
+      try{game.image=url_(input.image,false);}catch(_){return {ok:false,error:'サムネイルURLは有効なHTTPS URLを入力してください。'};}
+      game.thumbnailFile='';game.thumbVersion='';
+    }else if(mode==='none'){
+      game.image='';game.thumbnailFile='';game.thumbVersion='';
+    }else if(mode==='upload'){
+      try{bytes=jpegBytes_(input.imageData);}catch(_){return {ok:false,error:'画像を読み込めません。別の画像を選択してください。'};}
+      game.image='';game.thumbVersion=Utilities.getUuid().replace(/-/g,'').toLowerCase();
+      // 保存容量の確認はDriveへの書き込み前に行う。
+      game.thumbnailFile='pending';
+    }else if(mode!=='keep'){return {ok:false,error:'画像の指定が不正です。'};}
+    if(Utilities.newBlob(JSON.stringify(game)).getBytes().length>3900)
+      return {ok:false,error:'入力が長すぎます。短くしてください。'};
+    let createdFile=null;
+    if(bytes){
+      try{
+        const blob=Utilities.newBlob(bytes,'image/jpeg',id+'-'+game.thumbVersion+'.jpg');
+        createdFile=imageFolder_(props).createFile(blob);
+        game.thumbnailFile=createdFile.getId();
+      }catch(_){return {ok:false,error:'Google Driveに画像を保存できません。GASのDrive権限と空き容量を確認してください。'};}
+    }
+    try{
+      const updates={[PREFIX+id]:JSON.stringify(game)};
+      if(!editing)updates.LAST_ADDED_AT=String(createdAt);
+      props.setProperties(updates);
+    }catch(_){
+      if(createdFile){try{createdFile.setTrashed(true);}catch(__){}}
+      return {ok:false,error:'ゲームの保存に失敗しました。既存データは変更していません。'};
+    }
+    // 古いアップロード画像は自動削除しない（復旧用）。クリック数キーには触れない。
+    return {ok:true,id:id,game:publicGame_(game)};
   });
 }
+// 旧管理画面からの登録にも対応。
+function addGame(token,input) {
+  if(!input||typeof input!=='object')return {ok:false,error:'入力が不正です。'};
+  return saveGame(token,{name:input.name,url:input.url,description:input.description,
+    image:input.image,imageMode:input.image?'url':'none'});
+}
 
-const ADMIN_HTML = `<!doctype html><html lang="ja"><head><base target="_top"><meta charset="utf-8">
+const ADMIN_HTML = `
+<!doctype html>
+<html lang="ja"><head><base target="_top"><meta charset="utf-8">
 <style>
-*{box-sizing:border-box}:root{color-scheme:dark;--line:#2f4560;--muted:#a9bfd4}
-body{margin:0;background:radial-gradient(ellipse at top right,#153458,#081426 65%);color:#eef5ff;font:16px system-ui,-apple-system,sans-serif;min-height:100vh}
-main{max-width:800px;margin:auto;padding:42px 16px}.brand{letter-spacing:.12em;color:var(--muted);font-weight:bold;font-size:13px}
-h1{font-size:28px;margin:14px 0 24px}h2{font-size:24px;margin:0 0 24px}p{line-height:1.6;color:var(--muted)}
-.panel,dialog{background:#0d1c33;border:1px solid var(--line);border-radius:24px;padding:26px;color:#eef5ff}
-#loginPanel{max-width:460px;margin:36px auto 0}label{display:block;font-weight:700;margin:0 0 8px;font-size:15px}
-input,textarea{display:block;width:100%;background:#09182c;border:1px solid var(--line);border-radius:10px;padding:14px;font:inherit;font-size:16px;color:inherit;margin-bottom:20px}
-input:focus,textarea:focus{outline:2px solid #6da8ff;outline-offset:1px}textarea{min-height:115px;resize:vertical}
-button{cursor:pointer;background:#132740;color:inherit;border:1px solid var(--line);border-radius:12px;padding:12px 19px;font:inherit;font-weight:bold}
-button.primary{background:#2868c4;border-color:#4788e7;color:white}button:disabled{opacity:.5;cursor:wait}
-.actions{display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.status{min-height:1.5em;color:#a8c9ff;font-size:14px;white-space:pre-wrap}.status.error{color:#ffaaaa}
-dialog{width:min(700px,calc(100% - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain}dialog::backdrop{background:#020817bc}
-[hidden]{display:none!important}@media(max-width:500px){main{padding:24px 16px}.panel,dialog{padding:20px;border-radius:18px}h1{font-size:24px}}
-</style></head><body><main>
-<div class="brand">🎮 GAME HUB / ADMIN</div>
-<section id="loginPanel" class="panel"><h1>管理者ログイン</h1><form id="loginForm">
-<label for="password">パスワード</label><input id="password" type="password" required maxlength="256" autocomplete="current-password">
-<p id="loginStatus" class="status" role="status"></p><div class="actions"><button id="loginButton" class="primary" type="submit">ログイン</button></div></form></section>
-<section id="dashboard" hidden><div class="top"><h1>管理者画面</h1><button id="logout" type="button">ログアウト</button></div>
-<div class="panel"><h2>ゲーム一覧の管理</h2><p>新しいゲームは公開一覧の末尾に追加されます。</p><button id="openAdd" class="primary" type="button">＋ リンクを追加</button><p id="dashboardStatus" class="status" role="status"></p><p>登録後、GAME HUB のタブへ戻ると一覧が更新されます。</p></div></section>
-<dialog id="addDialog"><form id="addForm"><h2>リンクを追加</h2>
-<label for="name">タイトル</label><input id="name" required maxlength="100" placeholder="ゲーム名">
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#10121c;--panel:#1c2030;--line:#363b50;--muted:#aeb4c9}
+body{margin:0;background:var(--bg);color:white;font:16px Arial,system-ui,sans-serif;min-height:100vh}
+header{padding:35px 6%;background:linear-gradient(120deg,#5534c9,#1769c9)}
+header h1{margin:0;font-size:38px;letter-spacing:3px}header p{color:#ddd;margin-bottom:0}
+.container{max-width:1250px;margin:auto;padding:30px 20px}
+h2{margin:0 0 18px}p{line-height:1.55;color:var(--muted)}
+.panel,dialog{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:25px;color:white}
+#loginPanel{max-width:460px;margin:20px auto}
+label{display:block;font-weight:700;font-size:15px;margin:0 0 8px}
+input:not([type=file]),textarea{display:block;width:100%;background:#10182a;border:1px solid var(--line);border-radius:10px;padding:14px;color:white;font:inherit;font-size:16px;margin-bottom:20px}
+input:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:2px solid #72b5ff;outline-offset:2px}
+textarea{min-height:100px;resize:vertical}
+button,.button{display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;border:1px solid #454e69;border-radius:10px;background:#29324b;color:white;font:inherit;font-weight:700;text-decoration:none;padding:11px 16px}
+button.primary{background:#2868c4;border-color:#4788e7}button:disabled{opacity:.5;cursor:not-allowed}
+.actions,.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.actions{justify-content:flex-end}
+.toolbar{justify-content:space-between;margin:0 0 24px}.toolbar h2{margin:0}
+.status{min-height:1.4em;font-size:14px;color:#a8c9ff;white-space:pre-wrap;overflow-wrap:anywhere}.status.error{color:#ffaaaa}
+#search{background:var(--panel);margin-bottom:25px}
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:24px}
+.game{background:var(--panel);border:1px solid #30364b;border-radius:16px;overflow:hidden;min-width:0;display:flex;flex-direction:column}
+.game:hover{border-color:#8177ff}.game-main{display:block;text-decoration:none;color:white;flex:1}
+.game-name{padding:15px 15px 12px;font-size:19px;font-weight:bold;overflow-wrap:anywhere}
+.thumbnail{width:100%;aspect-ratio:16/9;position:relative;display:flex;justify-content:center;align-items:center;overflow:hidden}
+.thumbnail img{width:100%;height:100%;object-fit:cover}.emoji{font-size:64px;filter:drop-shadow(0 5px 8px #0008)}
+.game-description{padding:12px 15px 5px;color:var(--muted);font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
+.click-count{padding:12px 15px 16px;color:#a9b2d0;font-size:13px}.click-count strong{color:#72b5ff;font-size:19px;margin-right:4px}
+.card-actions{padding:0 12px 12px}.card-actions button{width:100%;font-size:14px}
+.empty{text-align:center;padding:30px;color:var(--muted)}
+dialog{width:min(700px,calc(100% - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;background:#0d1c33;border-color:#2f4560}
+dialog::backdrop{background:#020817bc}
+.dialog-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:20px}.dialog-top h2{margin:0}
+.drop{border:2px dashed #4c6a94;border-radius:12px;background:#122440;padding:18px;text-align:center;transition:.15s}
+.drop.drag{border-color:#84c2ff;background:#254b78}.drop p{margin:4px 0 12px;font-size:14px}.drop button{font-size:14px}
+.preview{width:min(100%,320px);aspect-ratio:16/9;background:#243b59;overflow:hidden;margin:12px auto;border-radius:9px;display:flex;align-items:center;justify-content:center;color:#bac9df;font-size:13px}
+.preview img{width:100%;height:100%;object-fit:cover}
+.image-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0}
+.image-actions button{font-size:13px;padding:8px 11px}
+.hint{font-size:12px;color:#a8b8cc;margin:8px 0 16px}.footer{padding:30px;text-align:center;color:#777}
+[hidden]{display:none!important}
+@media(max-width:540px){header{padding:25px 5%}header h1{font-size:29px}.container{padding:20px 14px}.panel,dialog{padding:18px}.toolbar{gap:10px}.toolbar h2{font-size:20px}.games{grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))}.dialog-top h2{font-size:20px}}
+</style></head><body>
+<header><h1>🎮 GAME HUB</h1><p id="headerText">管理者ログイン</p></header>
+<main class="container">
+<section id="loginPanel" class="panel">
+<h2>管理者ログイン</h2>
+<form id="loginForm"><label for="password">パスワード</label><input id="password" type="password" required maxlength="256" autocomplete="current-password">
+<p id="loginStatus" class="status" role="status"></p><div class="actions"><button id="loginButton" type="submit" class="primary">ログイン</button></div></form>
+</section>
+<section id="dashboard" hidden>
+<div class="toolbar"><h2>🎮 ゲーム一覧</h2><div class="actions"><button id="openAdd" class="primary" type="button">＋ リンクを追加</button><button id="logout" type="button">ログアウト</button></div></div>
+<input id="search" type="search" placeholder="🔍 ゲームを検索..." aria-label="ゲームを検索">
+<p id="dashboardStatus" class="status" role="status"></p>
+<div id="games" class="games"></div><div id="empty" class="empty" hidden>ゲームが見つかりませんでした。</div>
+</section>
+</main>
+<footer class="footer">GAME HUB / 管理者画面</footer>
+<dialog id="editDialog"><form id="editForm">
+<div class="dialog-top"><h2 id="dialogTitle">リンクを追加</h2><button id="closeDialog" type="button" aria-label="閉じる">×</button></div>
+<label for="name">タイトル（ゲーム名）</label><input id="name" required maxlength="100" placeholder="ゲーム名">
 <label for="url">URL</label><input id="url" required type="url" maxlength="1500" placeholder="https://example.com">
 <label for="description">説明文</label><textarea id="description" required maxlength="600" placeholder="ゲームの説明"></textarea>
-<label for="image">サムネイルURL（任意）</label><input id="image" type="url" maxlength="1500" placeholder="https://example.com/image.png">
-<p id="addStatus" class="status" role="status"></p><div class="actions"><button id="cancelAdd" type="button">キャンセル</button><button id="saveButton" class="primary" type="submit">保存する</button></div></form></dialog>
-</main><script>
+<label>サムネイル</label>
+<div id="dropZone" class="drop">
+<p>画像をここにドラッグ＆ドロップ</p>
+<button id="pickFile" type="button">📁 画像を選択</button>
+<input id="imageFile" type="file" accept="image/*" hidden>
+<div id="preview" class="preview" aria-label="サムネイルのプレビュー">画像なし</div>
+<p id="imageInfo">画像を選ぶか、下に画像URLを入力してください。</p>
+<div class="image-actions"><button id="removeImage" type="button">画像を外す</button><button id="keepImage" type="button" hidden>元の画像に戻す</button></div>
+</div>
+<p class="hint">写真は最大20MBまで。16:9のJPEGに自動変換・圧縮します。</p>
+<label for="imageUrl">サムネイルURL（画像ファイルの代わりに指定する場合）</label><input id="imageUrl" type="url" maxlength="1500" placeholder="https://example.com/image.png">
+<p id="editStatus" class="status" role="status"></p>
+<div class="actions"><button id="cancelEdit" type="button">キャンセル</button><button id="saveButton" class="primary" type="submit">保存する</button></div>
+</form></dialog>
+<script>
 (function(){
 'use strict';
 const el=id=>document.getElementById(id);
-let token='',timer=null,revision=0;
-function status(id,text,error){el(id).textContent=text||'';el(id).classList.toggle('error',!!error)}
+const rawBase='https://raw.githubusercontent.com/Hibiki2026/Unitywebglplayer/main/';
+let token='',timer=null,sessionRev=0,listRev=0,games=[],counts={},loaded=false;
+let editing=null,imageMode='none',imageData='',imageBusy=false,saving=false,imageRev=0;
+const thumbnailCache=new Map();
+const jpegPattern=/^data:image\\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+function status(id,msg,error){el(id).textContent=msg||'';el(id).classList.toggle('error',!!error)}
+function safeHttps(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:''}catch(_){return ''}}
+function imageUrl(game){const value=game&&game.image||'';if(value==='benkiotoko.png'||value==='vrcraft.png')return rawBase+value;return safeHttps(value)}
+function make(tag,cls,txt){const node=document.createElement(tag);if(cls)node.className=cls;if(txt!==undefined)node.textContent=txt;return node}
+function showImage(node,src,fallback){
+  node.textContent='';if(!src){node.appendChild(make('span',fallback==='画像なし'?'':'emoji',fallback));return;}
+  const img=make('img');img.alt='';img.onerror=()=>{if(img.parentNode===node){img.remove();node.appendChild(make('span',fallback==='画像なし'?'':'emoji',fallback));}};
+  node.appendChild(img);img.src=src;
+}
+function loadThumbnail(game,callback){
+  if(!game||!game.thumbVersion){callback(imageUrl(game));return}
+  const key=game.id+':'+game.thumbVersion;
+  if(thumbnailCache.has(key)){thumbnailCache.get(key).then(callback);return}
+  const p=new Promise(resolve=>{
+    google.script.run.withSuccessHandler(r=>{
+      if(r&&r.ok&&r.version===game.thumbVersion&&typeof r.image==='string'&&r.image.length<=120030&&jpegPattern.test(r.image))resolve(r.image);
+      else{thumbnailCache.delete(key);resolve('');}
+    }).withFailureHandler(()=>{thumbnailCache.delete(key);resolve('')}).getGameThumbnail(game.id,game.thumbVersion);
+  });
+  thumbnailCache.set(key,p);p.then(callback);
+}
+function renderGames(){
+  const area=el('games');area.textContent='';
+  const keyword=el('search').value.toLowerCase();
+  const filtered=games.filter(g=>g.name.toLowerCase().includes(keyword)||g.description.toLowerCase().includes(keyword));
+  for(const game of filtered){
+    const card=make('article','game');
+    const a=make('a','game-main');a.href=safeHttps(game.url)||'#';a.target='_blank';a.rel='noopener noreferrer';
+    a.appendChild(make('div','game-name',game.name));
+    const thumb=make('div','thumbnail');thumb.style.background=game.color||'#344e80';a.appendChild(thumb);
+    showImage(thumb,'',game.emoji||'🎮');loadThumbnail(game,src=>{if(thumb.isConnected)showImage(thumb,src,game.emoji||'🎮')});
+    a.appendChild(make('div','game-description',game.description));
+    const count=make('div','click-count');count.appendChild(make('strong','',Number(counts[game.id]||0).toLocaleString()));count.append(' 回クリック');a.appendChild(count);
+    card.appendChild(a);
+    const actions=make('div','card-actions'),button=make('button','','✎ 編集');button.type='button';button.addEventListener('click',()=>openEditor(game));actions.appendChild(button);card.appendChild(actions);area.appendChild(card);
+  }
+  el('empty').hidden=!loaded||filtered.length!==0;
+}
 function logout(message){
-  revision++;const previous=token;token='';clearTimeout(timer);timer=null;
-  if(previous) google.script.run.withFailureHandler(()=>{}).logoutAdmin(previous);
-  el('password').value='';el('loginButton').disabled=false;el('saveButton').disabled=false;el('cancelAdd').disabled=false;
-  if(el('addDialog').open)el('addDialog').close();
-  el('addForm').reset();el('dashboard').hidden=true;el('loginPanel').hidden=false;
-  status('loginStatus',message||'',false);status('dashboardStatus','',false);status('addStatus','',false);
+  sessionRev++;listRev++;imageRev++;const old=token;token='';clearTimeout(timer);timer=null;
+  if(old)google.script.run.withFailureHandler(()=>{}).logoutAdmin(old);
+  saving=false;imageBusy=false;editing=null;imageData='';thumbnailCache.clear();games=[];counts={};loaded=false;
+  if(el('editDialog').open)el('editDialog').close();
+  el('editForm').reset();el('search').value='';el('games').textContent='';el('password').value='';el('loginButton').disabled=false;
+  el('dashboard').hidden=true;el('loginPanel').hidden=false;el('headerText').textContent='管理者ログイン';
+  status('loginStatus',message||'');status('dashboardStatus','');status('editStatus','');
+}
+function loadGames(message,quiet){
+  if(!token)return;
+  const session=sessionRev,request=++listRev;
+  if(!quiet&&!loaded)status('dashboardStatus','読み込み中…');
+  google.script.run.withSuccessHandler(result=>{
+    if(session!==sessionRev||request!==listRev)return;
+    if(result&&result.expired){logout(result.error);return}
+    if(!result||!result.ok||!Array.isArray(result.games)){status('dashboardStatus',result&&result.error||'ゲーム一覧の取得に失敗しました。',true);return}
+    const nextCounts=result.counts||{},changed=!loaded||JSON.stringify(games)!==JSON.stringify(result.games)||JSON.stringify(counts)!==JSON.stringify(nextCounts);
+    games=result.games;counts=nextCounts;loaded=true;
+    if(changed)renderGames();
+    if(message||!quiet)status('dashboardStatus',message||'');
+  }).withFailureHandler(()=>{if(session===sessionRev&&request===listRev)status('dashboardStatus','通信に失敗しました。再読み込みしてください。',true)}).getAdminGames(token);
 }
 el('loginForm').addEventListener('submit',e=>{
-  e.preventDefault();const supplied=el('password').value,request=++revision;
+  e.preventDefault();const password=el('password').value,request=++sessionRev;
   el('password').value='';el('loginButton').disabled=true;status('loginStatus','認証中…');
-  google.script.run.withSuccessHandler(result=>{
-    if(request!==revision)return;
-    el('loginButton').disabled=false;
-    if(!result||!result.ok){status('loginStatus',result&&result.error||'認証に失敗しました。',true);return}
-    if(typeof result.token!=='string'){status('loginStatus','認証に失敗しました。',true);return}
-    token=result.token;el('loginPanel').hidden=true;el('dashboard').hidden=false;
+  google.script.run.withSuccessHandler(r=>{
+    if(request!==sessionRev)return;el('loginButton').disabled=false;
+    if(!r||!r.ok||typeof r.token!=='string'){status('loginStatus',r&&r.error||'認証に失敗しました。',true);return}
+    token=r.token;el('loginPanel').hidden=true;el('dashboard').hidden=false;el('headerText').textContent='管理者モード';
     timer=setTimeout(()=>logout('15分経過したためログアウトしました。'),15*60*1000);
-  }).withFailureHandler(()=>{if(request!==revision)return;el('loginButton').disabled=false;status('loginStatus','通信に失敗しました。',true)}).loginAdmin(supplied);
+    loadGames('',false);
+  }).withFailureHandler(()=>{if(request===sessionRev){el('loginButton').disabled=false;status('loginStatus','通信に失敗しました。',true)}}).loginAdmin(password);
 });
+function updateControls(){
+  el('saveButton').disabled=saving||imageBusy;
+  el('cancelEdit').disabled=saving;el('closeDialog').disabled=saving;
+  for(const id of ['name','url','description','imageUrl','pickFile','removeImage','keepImage','imageFile'])el(id).disabled=saving;
+}
+function previewOriginal(){
+  const rev=++imageRev;
+  imageMode=editing?'keep':'none';imageData='';imageBusy=false;
+  el('imageUrl').value='';el('imageFile').value='';
+  showImage(el('preview'),'','画像なし');
+  el('imageInfo').textContent=editing?'現在の画像を保持します。':'画像を選ぶか、下に画像URLを入力してください。';
+  if(editing)loadThumbnail(editing,src=>{if(rev===imageRev&&el('editDialog').open)showImage(el('preview'),src,'画像なし')});
+  updateControls();
+}
+function openEditor(game){
+  if(!token||saving||el('editDialog').open)return;
+  editing=game||null;el('editForm').reset();imageBusy=false;saving=false;
+  el('dialogTitle').textContent=editing?'ゲームを編集':'リンクを追加';
+  el('name').value=editing?editing.name:'';el('url').value=editing?editing.url:'';el('description').value=editing?editing.description:'';
+  el('keepImage').hidden=!editing;status('editStatus','');
+  el('editDialog').showModal();previewOriginal();el('name').focus();
+}
+function closeEditor(){if(saving)return;imageRev++;imageBusy=false;imageData='';editing=null;el('editDialog').close();el('editForm').reset()}
+function readImage(file){
+  if(!file||saving)return;
+  if(!file.type.startsWith('image/')||file.size>20*1024*1024){status('editStatus','20MB以下の画像ファイルを選択してください。',true);return}
+  const rev=++imageRev;imageBusy=true;updateControls();status('editStatus','画像を圧縮しています…');
+  const objectUrl=URL.createObjectURL(file),img=new Image();
+  const finish=(error,data)=>{
+    URL.revokeObjectURL(objectUrl);if(rev!==imageRev)return;imageBusy=false;updateControls();
+    if(error){status('editStatus',error,true);return}
+    imageMode='upload';imageData=data;el('imageUrl').value='';el('imageFile').value='';
+    showImage(el('preview'),'data:image/jpeg;base64,'+data,'画像なし');
+    el('imageInfo').textContent='画像を選択しました。保存すると公開一覧に反映されます。';status('editStatus','');
+  };
+  img.onerror=()=>finish('画像を読み込めませんでした。PNGまたはJPEGをお試しください。');
+  img.onload=()=>{
+    try{
+      const w=img.naturalWidth,h=img.naturalHeight;
+      if(!w||!h||w*h>40000000)throw Error('image size');
+      const ratio=16/9,cropW=Math.min(w,h*ratio),cropH=Math.min(h,w/ratio);
+      const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+      if(!ctx)throw Error('canvas');
+      const sizes=[640,480,360,256],qualities=[.84,.7,.55,.4];
+      for(const size of sizes){
+        canvas.width=size;canvas.height=Math.round(size/ratio);ctx.fillStyle='#10121c';ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(img,(w-cropW)/2,(h-cropH)/2,cropW,cropH,0,0,canvas.width,canvas.height);
+        for(const q of qualities){const data=canvas.toDataURL('image/jpeg',q).split(',')[1];if(data&&data.length<=120000){finish('',data);return}}
+      }
+      throw Error('image compression');
+    }catch(_){finish('画像を圧縮できませんでした。小さい画像を選択してください。')}
+  };
+  img.src=objectUrl;
+}
 el('logout').addEventListener('click',()=>logout('ログアウトしました。'));
-el('openAdd').addEventListener('click',()=>{if(!token)return;status('addStatus','');el('addDialog').showModal();el('name').focus()});
-el('cancelAdd').addEventListener('click',()=>{if(!el('saveButton').disabled)el('addDialog').close()});
-el('addDialog').addEventListener('cancel',e=>{if(el('saveButton').disabled)e.preventDefault()});
-el('addForm').addEventListener('submit',e=>{
-  e.preventDefault();if(!token||el('saveButton').disabled)return;
-  const request=revision,data={name:el('name').value,url:el('url').value,description:el('description').value,image:el('image').value};
-  el('saveButton').disabled=true;el('cancelAdd').disabled=true;status('addStatus','保存中…');
-  const finish=()=>{el('saveButton').disabled=false;el('cancelAdd').disabled=false};
-  google.script.run.withSuccessHandler(result=>{
-    if(request!==revision)return;finish();
-    if(result&&result.expired){logout(result.error);return}
-    if(!result||!result.ok){status('addStatus',result&&result.error||'保存に失敗しました。',true);return}
-    el('addForm').reset();el('addDialog').close();status('dashboardStatus','「'+data.name+'」を保存しました。');
-  }).withFailureHandler(()=>{if(request!==revision)return;finish();status('addStatus','通信に失敗しました。再登録前に一覧を確認してください。',true)}).addGame(token,data);
+el('search').addEventListener('input',renderGames);
+el('openAdd').addEventListener('click',()=>openEditor(null));
+el('closeDialog').addEventListener('click',closeEditor);
+el('cancelEdit').addEventListener('click',closeEditor);
+el('editDialog').addEventListener('cancel',e=>{e.preventDefault();closeEditor()});
+el('pickFile').addEventListener('click',()=>el('imageFile').click());
+el('imageFile').addEventListener('change',()=>{const file=el('imageFile').files[0];if(file)readImage(file);el('imageFile').value=''});
+for(const type of ['dragenter','dragover'])el('dropZone').addEventListener(type,e=>{e.preventDefault();if(!saving){el('dropZone').classList.add('drag');e.dataTransfer.dropEffect='copy'}});
+el('dropZone').addEventListener('dragleave',e=>{if(!el('dropZone').contains(e.relatedTarget))el('dropZone').classList.remove('drag')});
+el('dropZone').addEventListener('drop',e=>{e.preventDefault();el('dropZone').classList.remove('drag');if(!saving&&e.dataTransfer.files.length)readImage(e.dataTransfer.files[0]);else if(!saving)status('editStatus','画像ファイルをドロップしてください。',true)});
+el('removeImage').addEventListener('click',()=>{
+  imageRev++;imageBusy=false;imageMode='none';imageData='';el('imageUrl').value='';el('imageFile').value='';showImage(el('preview'),'','画像なし');el('imageInfo').textContent='画像なしで保存します。';status('editStatus','');updateControls();
 });
+el('keepImage').addEventListener('click',()=>{previewOriginal();status('editStatus','')});
+el('imageUrl').addEventListener('input',()=>{
+  imageRev++;imageBusy=false;imageData='';const val=el('imageUrl').value.trim();imageMode=val?'url':(editing?'keep':'none');
+  if(val){showImage(el('preview'),safeHttps(val),'画像なし');el('imageInfo').textContent='入力した画像URLを使用します。';updateControls()}
+  else previewOriginal();
+  status('editStatus','');
+});
+el('editForm').addEventListener('submit',e=>{
+  e.preventDefault();if(!token||saving||imageBusy)return;
+  const request=sessionRev;
+  const data={id:editing?editing.id:'',revision:editing?editing.revision:0,name:el('name').value,url:el('url').value,description:el('description').value,imageMode:imageMode,image:el('imageUrl').value,imageData:imageData};
+  saving=true;updateControls();status('editStatus','保存中…');
+  google.script.run.withSuccessHandler(r=>{
+    if(request!==sessionRev)return;saving=false;updateControls();
+    if(r&&r.expired){logout(r.error);return}
+    if(!r||!r.ok){status('editStatus',r&&r.error||'保存に失敗しました。',true);return}
+    closeEditor();loadGames('「'+data.name+'」を保存しました。公開一覧にも反映されます。',false);
+  }).withFailureHandler(()=>{
+    if(request!==sessionRev)return;saving=false;updateControls();status('editStatus','通信に失敗しました。再保存前に一覧を確認してください。',true);
+  }).saveGame(token,data);
+});
+setInterval(()=>{if(token&&!el('editDialog').open)loadGames('',true)},20000);
+window.addEventListener('focus',()=>{if(token&&!el('editDialog').open)loadGames('',true)});
 window.addEventListener('pagehide',()=>{if(token)logout('')});
 })();
-</script></body></html>`;
+</script></body></html>
+`;
