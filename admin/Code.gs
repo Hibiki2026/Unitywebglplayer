@@ -11,6 +11,8 @@ const REPORT_TYPES = Object.freeze({
   other:'その他'
 });
 const REPORT_COOLDOWN_MS = 60 * 1000;
+const REPORT_NOTE_MAX = 200;
+const REPORT_NOTE_STORAGE_BYTES = 850;
 const SESSION_SECONDS = 900;
 const LOCK_MS = 15 * 60 * 1000;
 const MAX_THUMB_BASE64 = 120000;
@@ -184,21 +186,50 @@ function getAdminGames(token) {
   const games=games_(props);
   return {ok:true,games:games.map(publicGame_),counts:counts_(props,games.map(g=>g.id))};
 }
-// Store only fixed reasons, counts and times. No account, device ID or free text is collected.
+// Keep report data bounded. Only "other" accepts a note; do not collect account or device IDs.
 function reportRecord_(raw) {
   try{const parsed=JSON.parse(raw||'{}');return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};}
   catch(_){return {};}
 }
-function reportGameProblem(id,reason) {
+function reportGameProblem(id,reason,noteInput) {
   if(!validId_(id)||typeof reason!=='string'||!Object.prototype.hasOwnProperty.call(REPORT_TYPES,reason))
     return {ok:false,error:'ゲームまたは報告の種類が不正です。'};
+  const note=reason==='other'&&typeof noteInput==='string'?noteInput.trim():'';
+  if(reason==='other'&&(!note||note.length>REPORT_NOTE_MAX||/[^\t\n\r\u0020-\uffff]/.test(note)))
+    return {ok:false,error:'内容を1〜200文字で入力してください。'};
   return locked_(props=>{
     if(!gameById_(props,id))return {ok:false,error:'ゲームが見つかりません。'};
     const key=REPORT_PREFIX+id, record=reportRecord_(props.getProperty(key)), previous=record[reason], now=Date.now();
-    if(previous&&now-Number(previous.lastAt||0)<REPORT_COOLDOWN_MS)return {ok:true,already:true};
-    record[reason]={count:Math.min(999999,(Number(previous&&previous.count)||0)+1),lastAt:now};
+    const elapsed=now-Number(previous&&previous.lastAt||0);
+    const oldNotes=previous&&Array.isArray(previous.notes)?previous.notes:[];
+    if(previous&&elapsed<REPORT_COOLDOWN_MS&&(reason!=='other'||oldNotes[0]&&oldNotes[0].text===note))
+      return {ok:true,already:true};
+    if(previous&&reason==='other'&&elapsed<15000)
+      return {ok:false,error:'直前に報告がありました。少し待ってから送信してください。'};
+    const count=Math.min(999999,(Number(previous&&previous.count)||0)+1);
+    const updated={count,lastAt:Math.max(now,Number(previous&&previous.lastAt||0)+1),readThrough:Number(previous&&previous.readThrough||0)};
+    if(reason==='other'){
+      updated.notes=[{text:note,at:updated.lastAt}].concat(oldNotes).slice(0,3);
+      while(updated.notes.length>1&&Utilities.newBlob(JSON.stringify(updated.notes)).getBytes().length>REPORT_NOTE_STORAGE_BYTES)updated.notes.pop();
+    }
+    record[reason]=updated;
     props.setProperty(key,JSON.stringify(record));
     return {ok:true};
+  });
+}
+function markAdminReportRead(token,id,reason,seenLastAt) {
+  return locked_(props=>{
+    if(!sessionValid_(props,token))return {ok:false,expired:true,error:'再ログインしてください。'};
+    if(!validId_(id)||!gameById_(props,id)||typeof reason!=='string'||
+      !Object.prototype.hasOwnProperty.call(REPORT_TYPES,reason)||!Number.isSafeInteger(seenLastAt)||seenLastAt<=0)
+      return {ok:false,error:'報告を確認できませんでした。'};
+    const key=REPORT_PREFIX+id, record=reportRecord_(props.getProperty(key)), issue=record[reason];
+    if(!issue||seenLastAt>Number(issue.lastAt||0))return {ok:false,error:'報告を確認できませんでした。'};
+    if(seenLastAt>Number(issue.readThrough||0)){
+      issue.readThrough=seenLastAt;
+      props.setProperty(key,JSON.stringify(record));
+    }
+    return {ok:true,newer:seenLastAt<Number(issue.lastAt||0)};
   });
 }
 function getAdminReports(token) {
@@ -209,10 +240,13 @@ function getAdminReports(token) {
     const record=reportRecord_(stored[REPORT_PREFIX+game.id]);
     const issues=Object.entries(REPORT_TYPES).flatMap(([key,label])=>{
       const item=record[key];
-      return item&&item.count>0&&item.lastAt>0?[{label,count:item.count,lastAt:item.lastAt}]:[];
-    }).sort((a,b)=>b.lastAt-a.lastAt);
-    return {name:game.name,url:game.url,issues,lastAt:issues.length?issues[0].lastAt:0};
-  }).filter(item=>item.lastAt).sort((a,b)=>b.lastAt-a.lastAt);
+      return item&&item.count>0&&item.lastAt>0?[{reason:key,label,count:item.count,lastAt:item.lastAt,
+        unread:item.lastAt>Number(item.readThrough||0),
+        notes:key==='other'&&Array.isArray(item.notes)?item.notes:[]}]:[];
+    }).sort((a,b)=>Number(b.unread)-Number(a.unread)||b.lastAt-a.lastAt);
+    return {id:game.id,name:game.name,url:game.url,issues,unread:issues.some(issue=>issue.unread),
+      lastAt:issues.length?Math.max(...issues.map(issue=>issue.lastAt)):0};
+  }).filter(item=>item.lastAt).sort((a,b)=>Number(b.unread)-Number(a.unread)||b.lastAt-a.lastAt);
   return {ok:true,reports};
 }
 function reportPage_(id) {
@@ -326,8 +360,8 @@ const REPORT_HTML = `
 header{background:linear-gradient(120deg,#5534c9,#1769c9);padding:22px max(5%,20px);font-size:22px;font-weight:700}
 main{width:min(560px,calc(100% - 24px));margin:30px auto;padding:22px;background:#1c2030;border:1px solid #363b50;border-radius:16px}
 h1{margin:0 0 12px;font-size:24px;overflow-wrap:anywhere}p{line-height:1.6;color:#c9d3ed}
-label{display:block;font-weight:700}select,button{display:block;width:100%;min-height:44px;margin-top:8px;border-radius:8px;border:1px solid #566587;background:#243354;color:#fff;font:inherit;padding:9px}button{margin-top:16px;cursor:pointer;background:#2868c4;font-weight:700}button:disabled{opacity:.6}
-a{color:#bcd4ff}#reportStatus{color:#fff}
+label{display:block;font-weight:700}select,button,textarea{display:block;width:100%;min-height:44px;margin-top:8px;border-radius:8px;border:1px solid #566587;background:#243354;color:#fff;font:inherit;padding:9px}button{margin-top:16px;cursor:pointer;background:#2868c4;font-weight:700}button:disabled{opacity:.6}
+a{color:#bcd4ff}#reportStatus{color:#fff}#otherFields{margin-top:16px}textarea{min-height:92px;resize:vertical}.hint{font-size:13px;margin:6px 0 0}
 </style></head><body><header>🎮 GAME HUB</header>
 <main><h1 id="reportTitle">不具合を報告</h1>
 <form id="reportForm" hidden>
@@ -337,6 +371,11 @@ a{color:#bcd4ff}#reportStatus{color:#fff}
     <option value="">選んでください</option><option value="black">画面が真っ黒・読み込まれない</option>
     <option value="broken">リンク切れ・エラーが出る</option><option value="blocked">アクセスがブロックされる</option><option value="other">その他</option>
   </select>
+  <div id="otherFields" hidden>
+    <label for="reportNote">どんな不具合でしたか？</label>
+    <textarea id="reportNote" maxlength="200" rows="3" aria-describedby="reportNoteHint" disabled></textarea>
+    <p class="hint" id="reportNoteHint">200文字以内。名前や連絡先などの個人情報は書かないでください。</p>
+  </div>
   <button id="sendReport" type="submit">報告を送信</button>
 </form>
 <p id="reportStatus" role="status"></p>
@@ -349,15 +388,26 @@ a{color:#bcd4ff}#reportStatus{color:#fff}
   const form=el('reportForm'),status=el('reportStatus'),send=el('sendReport'),reason=el('reportReason');
   if(!game){status.textContent='このゲームは見つかりませんでした。';return;}
   el('reportTitle').textContent=game.name+'の不具合を報告';
+  const note=el('reportNote'),otherFields=el('otherFields');
+  function showOther(){
+    const other=reason.value==='other';
+    otherFields.hidden=!other;note.disabled=!other;note.required=other;
+  }
+  reason.addEventListener('change',showOther);
+  showOther();
   form.hidden=false;
   form.addEventListener('submit',event=>{
     event.preventDefault();
     if(send.disabled||!reason.value)return;
-    send.disabled=true;status.textContent='送信中…';
+    const detail=reason.value==='other'?note.value.trim():'';
+    if(reason.value==='other'&&!detail){status.textContent='不具合の内容を入力してください。';note.focus();return;}
+    const selected=reason.value;
+    send.disabled=true;reason.disabled=true;note.disabled=true;status.textContent='送信中…';
+    const retry=message=>{send.disabled=false;reason.disabled=false;showOther();status.textContent=message;};
     google.script.run.withSuccessHandler(result=>{
       if(result&&result.ok){form.hidden=true;status.textContent=result.already?'同じ内容は直前に受け付けています。':'報告を受け付けました。ありがとうございます。';}
-      else{send.disabled=false;status.textContent=result&&result.error||'送信できませんでした。';}
-    }).withFailureHandler(()=>{send.disabled=false;status.textContent='通信に失敗しました。もう一度お試しください。';}).reportGameProblem(game.id,reason.value);
+      else retry(result&&result.error||'送信できませんでした。');
+    }).withFailureHandler(()=>retry('通信に失敗しました。もう一度お試しください。')).reportGameProblem(game.id,selected,detail);
   });
 })();
 </script></body></html>
@@ -407,7 +457,7 @@ dialog::backdrop{background:#020817bc}
 .hint{font-size:12px;color:#a8b8cc;margin:8px 0 16px}.footer{padding:30px;text-align:center;color:#777}
 [hidden]{display:none!important}
 @media(max-width:540px){header{padding:25px 5%}header h1{font-size:29px}.container{padding:20px 14px}.panel,dialog{padding:18px}.toolbar{gap:10px}.toolbar h2{font-size:20px}.games{grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))}.dialog-top h2{font-size:20px}}
-.report-list{margin:0 0 24px}.report-list summary{cursor:pointer;font-weight:700;padding:6px 0}.report-list h3{font-size:16px;margin:0}.report-list li{margin:5px 0}.report-item{border-top:1px solid var(--line);padding:12px 0}.report-item a{color:#bcd4ff;overflow-wrap:anywhere}.report-status{margin:0}.recommend-check{display:flex;align-items:center;gap:10px;padding:0 0 12px}.recommend-check input{width:20px;height:20px;accent-color:#72b5ff}.game-recommended{display:inline-block;background:#2b3768;color:#e1e9ff;border-radius:20px;font-size:12px;padding:4px 9px;margin:0 15px 10px}
+.report-list{margin:0 0 24px}.report-list summary{cursor:pointer;font-weight:700;padding:6px 0}.report-list h3{font-size:16px;margin:0}.report-list li{margin:5px 0}.report-item{border-top:1px solid var(--line);padding:12px 0}.report-item a{color:#bcd4ff;overflow-wrap:anywhere}.report-status{margin:0}.report-issue{padding:5px 0 10px}.report-issue-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.report-state{border-radius:20px;padding:3px 8px;font-size:12px;background:#303957;color:#e0e8ff}.report-state.unread{background:#4d321f;color:#ffcf8e}.report-issue button{min-height:44px;font-size:13px;padding:7px 10px}.report-notes{margin:6px 0 0;padding-left:18px}.report-notes span{white-space:pre-wrap;overflow-wrap:anywhere}.recommend-check{display:flex;align-items:center;gap:10px;padding:0 0 12px}.recommend-check input{width:20px;height:20px;accent-color:#72b5ff}.game-recommended{display:inline-block;background:#2b3768;color:#e1e9ff;border-radius:20px;font-size:12px;padding:4px 9px;margin:0 15px 10px}
 </style></head><body>
 <header><h1>🎮 GAME HUB</h1><p id="headerText">管理者ログイン</p></header>
 <main class="container">
@@ -500,7 +550,20 @@ function renderGames(){
   }
   el('empty').hidden=!loaded||filtered.length!==0;
 }
-function loadReports(){
+function markReportRead(id,issue,button){
+  if(!token||button.disabled)return;
+  const current=sessionRev;
+  button.disabled=true;
+  google.script.run.withSuccessHandler(result=>{
+    if(current!==sessionRev)return;
+    if(result&&result.expired){logout(result.error);return;}
+    if(result&&result.ok){loadReports(result.newer?'新しい報告があるため、未読に残しました。':'既読にしました。');return;}
+    button.disabled=false;status('reportListStatus',result&&result.error||'既読にできませんでした。',true);
+  }).withFailureHandler(()=>{
+    if(current===sessionRev){button.disabled=false;status('reportListStatus','通信に失敗しました。',true);}
+  }).markAdminReportRead(token,id,issue.reason,issue.lastAt);
+}
+function loadReports(message){
   if(!token)return;
   const current=sessionRev,request=++reportRev;
   status('reportListStatus','読み込み中…');
@@ -509,13 +572,33 @@ function loadReports(){
     if(result&&result.expired){logout(result.error);return;}
     if(!result||!result.ok||!Array.isArray(result.reports)){status('reportListStatus','報告を取得できませんでした。',true);return;}
     const area=el('reportRows');area.textContent='';
-    status('reportListStatus',result.reports.length?'報告のあるゲーム：'+result.reports.length+'件':'まだ報告はありません。');
+    const unread=result.reports.reduce((sum,item)=>sum+item.issues.filter(issue=>issue.unread).length,0);
+    const summary=result.reports.length?'未読 '+unread+'件（ゲーム・理由別）':'まだ報告はありません。';
+    status('reportListStatus',(message?message+' ':'')+summary);
     const dt=new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'short'});
     for(const item of result.reports){
       const row=make('section','report-item'),heading=make('h3'),link=make('a','',item.name),list=make('ul');
       link.href=safeHttps(item.url)||'#';link.target='_blank';link.rel='noopener noreferrer';
       heading.appendChild(link);row.appendChild(heading);
-      for(const issue of item.issues)list.appendChild(make('li','',issue.label+'：'+issue.count+'件（最終 '+dt.format(new Date(issue.lastAt))+'）'));
+      for(const issue of item.issues){
+        const li=make('li','report-issue'),head=make('div','report-issue-head');
+        head.appendChild(make('span','',issue.label+'：'+issue.count+'件（最終 '+dt.format(new Date(issue.lastAt))+'）'));
+        head.appendChild(make('span','report-state'+(issue.unread?' unread':''),issue.unread?'未読':'既読'));
+        if(issue.unread){
+          const button=make('button','','既読にする');button.type='button';
+          button.setAttribute('aria-label',item.name+'の「'+issue.label+'」の報告を既読にする');
+          button.addEventListener('click',()=>markReportRead(item.id,issue,button));head.appendChild(button);
+        }
+        li.appendChild(head);
+        if(issue.notes&&issue.notes.length){
+          const notes=make('ul','report-notes');notes.setAttribute('aria-label','最近の記述');
+          for(const note of issue.notes){
+            const line=make('li');line.appendChild(make('span','',note.text));notes.appendChild(line);
+          }
+          li.appendChild(notes);
+        }
+        list.appendChild(li);
+      }
       row.appendChild(list);area.appendChild(row);
     }
   }).withFailureHandler(()=>{
@@ -523,7 +606,7 @@ function loadReports(){
   }).getAdminReports(token);
 }
 el('reportsPanel').addEventListener('toggle',()=>{if(el('reportsPanel').open)loadReports();});
-el('refreshReports').addEventListener('click',loadReports);
+el('refreshReports').addEventListener('click',()=>loadReports());
 function logout(message){
   sessionRev++;listRev++;reportRev++;imageRev++;
   el('reportsPanel').open=false;el('reportRows').textContent='';status('reportListStatus','');
