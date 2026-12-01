@@ -357,6 +357,15 @@ function safeImage(value) {
   if (typeof value === "string" && /^thumbnails\/[a-z0-9-]+\.webp$/.test(value)) return value;
   return safeHttps(value);
 }
+function catalogImage(value, gameUrl) {
+  const image = safeImage(value);
+  // Refresh the revised cover for visitors who cached the original artwork.
+  if (gameUrl === "https://hulmo.jp/digilab-games/DigilabChristmas2024V3/" &&
+      image === "https://unitywebglplayer.onrender.com/thumbnails/digilab-christmas.webp") {
+    return image + "?v=98ffcae";
+  }
+  return image;
+}
 function getThumbnail(game, callback) {
   if (!game.thumbVersion) { callback(safeImage(game.image)); return; }
   const key = game.id + ":" + game.thumbVersion;
@@ -395,7 +404,7 @@ function refreshGames() {
       const legacyId = adminGameAliases.get(g.id);
       const base = builtin.get(legacyId || g.id);
       const item = {id:g.id,legacyId,name:g.name,url,description:g.description,
-        image:safeImage(g.image),emoji:base ? base.emoji || "🎮" : "🎮",
+        image:catalogImage(g.image, url),emoji:base ? base.emoji || "🎮" : "🎮",
         canReport:extraFeatures, recommended:g.recommended === true,
         createdAt:Number.isSafeInteger(g.createdAt) && g.createdAt > 0 ? g.createdAt : 0,
         color:base ? base.color || "#344e80" : "#344e80",
