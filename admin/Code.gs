@@ -240,13 +240,12 @@ function getAdminReports(token) {
     const record=reportRecord_(stored[REPORT_PREFIX+game.id]);
     const issues=Object.entries(REPORT_TYPES).flatMap(([key,label])=>{
       const item=record[key];
-      return item&&item.count>0&&item.lastAt>0?[{reason:key,label,count:item.count,lastAt:item.lastAt,
-        unread:item.lastAt>Number(item.readThrough||0),
-        notes:key==='other'&&Array.isArray(item.notes)?item.notes:[]}]:[];
-    }).sort((a,b)=>Number(b.unread)-Number(a.unread)||b.lastAt-a.lastAt);
-    return {id:game.id,name:game.name,url:game.url,issues,unread:issues.some(issue=>issue.unread),
-      lastAt:issues.length?Math.max(...issues.map(issue=>issue.lastAt)):0};
-  }).filter(item=>item.lastAt).sort((a,b)=>Number(b.unread)-Number(a.unread)||b.lastAt-a.lastAt);
+      const readThrough=Number(item&&item.readThrough||0);
+      return item&&item.count>0&&item.lastAt>readThrough?[{reason:key,label,count:item.count,lastAt:item.lastAt,
+        notes:key==='other'&&Array.isArray(item.notes)?item.notes.filter(note=>note.at>readThrough):[]}]:[];
+    }).sort((a,b)=>b.lastAt-a.lastAt);
+    return {id:game.id,name:game.name,url:game.url,issues,lastAt:issues.length?issues[0].lastAt:0};
+  }).filter(item=>item.issues.length).sort((a,b)=>b.lastAt-a.lastAt);
   return {ok:true,reports};
 }
 function reportPage_(id) {
@@ -425,6 +424,10 @@ header h1{margin:0;font-size:38px;letter-spacing:3px}header p{color:#ddd;margin-
 h2{margin:0 0 18px}p{line-height:1.55;color:var(--muted)}
 .panel,dialog{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:25px;color:white}
 #loginPanel{max-width:460px;margin:20px auto}
+.login-status{display:flex;gap:10px;align-items:center;margin:12px 0 0}.login-status:empty{display:none}
+.login-status.pending{min-height:76px;margin:0;justify-content:center;border:1px solid #465d92;border-radius:12px;background:#172746;color:#e1edff;font-size:16px;font-weight:700}
+.login-status.pending::before{content:'';width:16px;height:16px;border:2px solid #5a6e98;border-top-color:#bbd8ff;border-radius:50%;animation:login-spin .8s linear infinite}
+@keyframes login-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.login-status.pending::before{animation:none}}
 label{display:block;font-weight:700;font-size:15px;margin:0 0 8px}
 input:not([type=file]),textarea{display:block;width:100%;background:#10182a;border:1px solid var(--line);border-radius:10px;padding:14px;color:white;font:inherit;font-size:16px;margin-bottom:20px}
 input:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:2px solid #72b5ff;outline-offset:2px}
@@ -463,8 +466,11 @@ dialog::backdrop{background:#020817bc}
 <main class="container">
 <section id="loginPanel" class="panel">
 <h2>管理者ログイン</h2>
-<form id="loginForm"><label for="password">パスワード</label><input id="password" type="password" required maxlength="256" autocomplete="current-password">
-<p id="loginStatus" class="status" role="status"></p><div class="actions"><button id="loginButton" type="submit" class="primary">ログイン</button></div></form>
+<form id="loginForm">
+<div id="loginFields"><label for="password">パスワード</label><input id="password" type="password" required maxlength="256" autocomplete="current-password">
+<div class="actions"><button id="loginButton" type="submit" class="primary">ログイン</button></div></div>
+<p id="loginStatus" class="status login-status" role="status" aria-live="polite"></p>
+</form>
 </section>
 <section id="dashboard" hidden>
 <div class="toolbar"><h2>🎮 ゲーム一覧</h2><div class="actions"><button id="openAdd" class="primary" type="button">＋ リンクを追加</button><button id="logout" type="button">ログアウト</button></div></div>
@@ -572,8 +578,8 @@ function loadReports(message){
     if(result&&result.expired){logout(result.error);return;}
     if(!result||!result.ok||!Array.isArray(result.reports)){status('reportListStatus','報告を取得できませんでした。',true);return;}
     const area=el('reportRows');area.textContent='';
-    const unread=result.reports.reduce((sum,item)=>sum+item.issues.filter(issue=>issue.unread).length,0);
-    const summary=result.reports.length?'未読 '+unread+'件（ゲーム・理由別）':'まだ報告はありません。';
+    const unread=result.reports.reduce((sum,item)=>sum+item.issues.length,0);
+    const summary=unread?'未読 '+unread+'件（ゲーム・理由別）':'未読の報告はありません。';
     status('reportListStatus',(message?message+' ':'')+summary);
     const dt=new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'short'});
     for(const item of result.reports){
@@ -582,13 +588,11 @@ function loadReports(message){
       heading.appendChild(link);row.appendChild(heading);
       for(const issue of item.issues){
         const li=make('li','report-issue'),head=make('div','report-issue-head');
-        head.appendChild(make('span','',issue.label+'：'+issue.count+'件（最終 '+dt.format(new Date(issue.lastAt))+'）'));
-        head.appendChild(make('span','report-state'+(issue.unread?' unread':''),issue.unread?'未読':'既読'));
-        if(issue.unread){
-          const button=make('button','','既読にする');button.type='button';
-          button.setAttribute('aria-label',item.name+'の「'+issue.label+'」の報告を既読にする');
-          button.addEventListener('click',()=>markReportRead(item.id,issue,button));head.appendChild(button);
-        }
+        head.appendChild(make('span','',issue.label+'：累計'+issue.count+'件（最終 '+dt.format(new Date(issue.lastAt))+'）'));
+        head.appendChild(make('span','report-state unread','未読'));
+        const button=make('button','','既読にする');button.type='button';
+        button.setAttribute('aria-label',item.name+'の「'+issue.label+'」の報告を既読にする');
+        button.addEventListener('click',()=>markReportRead(item.id,issue,button));head.appendChild(button);
         li.appendChild(head);
         if(issue.notes&&issue.notes.length){
           const notes=make('ul','report-notes');notes.setAttribute('aria-label','最近の記述');
@@ -614,7 +618,7 @@ function logout(message){
   if(old)google.script.run.withFailureHandler(()=>{}).logoutAdmin(old);
   saving=false;imageBusy=false;editing=null;imageData='';thumbnailCache.clear();games=[];counts={};loaded=false;
   if(el('editDialog').open)el('editDialog').close();
-  el('editForm').reset();el('search').value='';el('games').textContent='';el('password').value='';el('loginButton').disabled=false;
+  el('editForm').reset();el('search').value='';el('games').textContent='';el('password').value='';setLoginPending(false);
   el('dashboard').hidden=true;el('loginPanel').hidden=false;el('headerText').textContent='管理者ログイン';
   status('loginStatus',message||'');status('dashboardStatus','');status('editStatus','');
 }
@@ -632,16 +636,28 @@ function loadGames(message,quiet){
     if(message||!quiet)status('dashboardStatus',message||'');
   }).withFailureHandler(()=>{if(session===sessionRev&&request===listRev)status('dashboardStatus','通信に失敗しました。再読み込みしてください。',true)}).getAdminGames(token);
 }
+function setLoginPending(pending){
+  el('loginFields').hidden=pending;
+  el('password').disabled=pending;
+  el('loginButton').disabled=pending;
+  el('loginStatus').classList.toggle('pending',pending);
+}
 el('loginForm').addEventListener('submit',e=>{
-  e.preventDefault();const password=el('password').value,request=++sessionRev;
-  el('password').value='';el('loginButton').disabled=true;status('loginStatus','認証中…');
+  e.preventDefault();
+  if(el('loginButton').disabled||token)return;
+  const field=el('password'), password=field.value;
+  if(!password)return;
+  const request=++sessionRev;
+  field.value='';setLoginPending(true);status('loginStatus','ログイン中…');
+  const failed=message=>{setLoginPending(false);status('loginStatus',message,true);field.focus();};
   google.script.run.withSuccessHandler(r=>{
-    if(request!==sessionRev)return;el('loginButton').disabled=false;
-    if(!r||!r.ok||typeof r.token!=='string'){status('loginStatus',r&&r.error||'認証に失敗しました。',true);return}
+    if(request!==sessionRev)return;
+    if(!r||!r.ok||typeof r.token!=='string'){failed(r&&r.error||'認証に失敗しました。');return;}
     token=r.token;el('loginPanel').hidden=true;el('dashboard').hidden=false;el('headerText').textContent='管理者モード';
+    setLoginPending(false);status('loginStatus','');
     timer=setTimeout(()=>logout('15分経過したためログアウトしました。'),15*60*1000);
     loadGames('',false);
-  }).withFailureHandler(()=>{if(request===sessionRev){el('loginButton').disabled=false;status('loginStatus','通信に失敗しました。',true)}}).loginAdmin(password);
+  }).withFailureHandler(()=>{if(request===sessionRev)failed('通信に失敗しました。');}).loginAdmin(password);
 });
 function updateControls(){
   el('saveButton').disabled=saving||imageBusy;
