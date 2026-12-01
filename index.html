@@ -156,6 +156,18 @@ footer {
 .admin-link{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));right:14px;z-index:10;color:#bec6dc;background:#1c2030;border:1px solid #363b50;border-radius:9px;padding:9px 12px;font-size:12px;text-decoration:none;box-shadow:0 3px 12px #0005}
 .admin-link:hover,.admin-link:focus-visible{color:white;border-color:#8177ff}
 footer{padding-bottom:70px}
+.filters { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; }
+.filters button { font-size:14px; }
+.filters button[aria-pressed="true"] { background:#273878; border-color:#b5c3ff; }
+.game { flex-direction:column; }
+.game-main { flex:1; }
+.game-badges { display:flex; flex-wrap:wrap; gap:6px; padding:0 15px 10px; }
+.game-badges[hidden] { display:none; }
+.game-badge { border-radius:20px; background:#2b3768; color:#e1e9ff; padding:4px 9px; font-size:12px; font-weight:700; }
+.new-badge { background:#4a2920; color:#ffcf8e; }
+.game-tools { padding:0 14px 10px; border-top:1px solid #30364b; }
+.report-link { display:inline-flex; align-items:center; min-height:44px; color:#cbd5f6; font-size:13px; text-underline-offset:3px; }
+.report-link:hover { color:#fff; }
 </style>
 </head>
 
@@ -183,16 +195,21 @@ footer{padding-bottom:70px}
     <h2>🎮 ゲーム一覧</h2>
     <label class="sort-control" for="sortOrder">並べ替え
       <select id="sortOrder" class="control">
-        <option value="added">追加順（古い順）</option>
+        <option id="defaultSort" value="added">追加順（古い順）</option>
         <option value="views">閲覧数順</option>
         <option value="favorites">お気に入り優先</option>
       </select>
     </label>
   </div>
 
+  <div class="filters" role="group" aria-label="ゲームの絞り込み">
+    <button id="filterAll" class="control" type="button" aria-pressed="true">すべて</button>
+    <button id="filterRecent" class="control" type="button" aria-pressed="false">最近開いたゲーム</button>
+    <button id="filterRecommended" class="control" type="button" aria-pressed="false">管理者おすすめ</button>
+  </div>
   <div class="games" id="games"></div>
 
-  <div class="empty" id="empty">
+  <div class="empty" id="empty" role="status">
     ゲームが見つかりませんでした。
   </div>
 
@@ -301,6 +318,30 @@ const favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites.filter(
 const savedOrder = readPreference("sortOrder", "added");
 sortSelect.value = ["added", "views", "favorites"].includes(savedOrder) ? savedOrder : "added";
 const favoriteId = game => game.legacyId || game.id;
+const recentSaved = readPreference("recent", []);
+let recent = Array.isArray(recentSaved) ? [...new Set(recentSaved.filter(id => typeof id === "string"))].slice(0, 30) : [];
+let activeFilter = "all";
+let catalogLoaded = false;
+let extraFeatures = false;
+const filters = {
+  all:document.getElementById("filterAll"),
+  recent:document.getElementById("filterRecent"),
+  recommended:document.getElementById("filterRecommended")
+};
+const newWindowMs = 7 * 24 * 60 * 60 * 1000;
+function selectFilter(filter) {
+  activeFilter = filter;
+  for (const [key, button] of Object.entries(filters)) button.setAttribute("aria-pressed", String(key === filter));
+  document.getElementById("defaultSort").textContent = filter === "recent" ? "開いた順（新しい順）" : "追加順（古い順）";
+  renderGames();
+}
+function openGame(game) {
+  const id = favoriteId(game);
+  recent = [id, ...recent.filter(item => item !== id)].slice(0, 30);
+  savePreference("recent", recent);
+  recordClick(game.id);
+  if (activeFilter === "recent") renderGames();
+}
 document.getElementById("adminLink").href = GAS_URL + "?action=admin";
 let refreshing = false;
 function safeHttps(value) {
@@ -339,6 +380,9 @@ function refreshGames() {
   requestGAS("games", "", data => {
     refreshing = false;
     if (!data || !data.ok || !Array.isArray(data.games)) return;
+    const firstResponse = !catalogLoaded || extraFeatures !== (data.catalogTools === true);
+    catalogLoaded = true;
+    extraFeatures = data.catalogTools === true;
     const builtin = new Map(baseGames.map(g => [g.id, g]));
     const seen = new Set(), represented = new Set(), registered = [];
     for (const g of data.games) {
@@ -352,6 +396,8 @@ function refreshGames() {
       const base = builtin.get(legacyId || g.id);
       const item = {id:g.id,legacyId,name:g.name,url,description:g.description,
         image:safeImage(g.image),emoji:base ? base.emoji || "🎮" : "🎮",
+        canReport:extraFeatures, recommended:g.recommended === true,
+        createdAt:Number.isSafeInteger(g.createdAt) && g.createdAt > 0 ? g.createdAt : 0,
         color:base ? base.color || "#344e80" : "#344e80",
         thumbVersion:typeof g.thumbVersion === "string" && /^[a-f0-9]{32}$/.test(g.thumbVersion) ? g.thumbVersion : ""};
       if (base && represented.has(base.id)) continue;
@@ -372,6 +418,7 @@ function refreshGames() {
       games = next; renderGames(); loadCounts();
     }
     else {
+      if (firstResponse) renderGames();
       document.querySelectorAll("[data-thumb-retry]").forEach(el=>{
         const game=games.find(g=>g.id===el.dataset.thumbRetry);
         if(game)paintThumbnail(el,game);
@@ -481,7 +528,8 @@ function makeCard(game) {
   link.href = game.url;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.addEventListener("click", () => recordClick(game.id));
+  link.addEventListener("click", () => openGame(game));
+  link.addEventListener("auxclick", event => { if (event.button === 1) openGame(game); });
 
   const name = document.createElement("div");
   name.className = "game-name";
@@ -501,7 +549,20 @@ function makeCard(game) {
   const number = document.createElement("strong");
   number.textContent = displayCount(game).toLocaleString();
   count.append(number, " 回クリック");
-  link.append(name, thumbnail, description, count);
+  const badges = document.createElement("div");
+  badges.className = "game-badges";
+  const newBadge = document.createElement("span");
+  newBadge.className = "game-badge new-badge";
+  newBadge.textContent = "NEW";
+  newBadge.title = "追加から7日以内";
+  badges.appendChild(newBadge);
+  if (game.recommended) {
+    const badge = document.createElement("span");
+    badge.className = "game-badge";
+    badge.textContent = "★ 管理者おすすめ";
+    badges.appendChild(badge);
+  }
+  link.append(name, badges, thumbnail, description, count);
 
   const favorite = document.createElement("button");
   favorite.type = "button";
@@ -521,7 +582,20 @@ function makeCard(game) {
     if (sortSelect.value === "favorites") renderGames();
   });
   node.append(link, favorite);
-  return {node, thumbnail, number, signature:JSON.stringify(game), painted:false};
+  if (game.canReport) {
+    const tools = document.createElement("div");
+    tools.className = "game-tools";
+    const report = document.createElement("a");
+    report.className = "report-link";
+    report.textContent = "開けない・不具合を報告";
+    report.setAttribute("aria-label", game.name + "が開けない・不具合を報告（別タブ）");
+    report.href = GAS_URL + "?action=reportForm&ids=" + encodeURIComponent(game.id);
+    report.target = "_blank";
+    report.rel = "noopener noreferrer";
+    tools.appendChild(report);
+    node.appendChild(tools);
+  }
+  return {node, thumbnail, number, badges, newBadge, signature:JSON.stringify(game), painted:false};
 }
 
 function renderGames() {
@@ -533,10 +607,13 @@ function renderGames() {
   for (const [id, entry] of cards) {
     if (!liveIds.has(id)) { entry.node.remove(); cards.delete(id); }
   }
+  const recentOrder = new Map(recent.map((id, index) => [id,index]));
   const filtered = games.filter(game =>
-    game.name.toLowerCase().includes(keyword) ||
-    game.description.toLowerCase().includes(keyword)
+    (activeFilter !== "recent" || recentOrder.has(favoriteId(game))) &&
+    (activeFilter !== "recommended" || game.recommended === true) &&
+    (game.name.toLowerCase().includes(keyword) || game.description.toLowerCase().includes(keyword))
   );
+  if (activeFilter === "recent") filtered.sort((a,b) => recentOrder.get(favoriteId(a)) - recentOrder.get(favoriteId(b)));
   if (mode !== "added") {
     filtered.sort((a, b) => {
       const favoriteDiff = mode === "favorites" ? Number(favorites.has(favoriteId(b))) - Number(favorites.has(favoriteId(a))) : 0;
@@ -547,6 +624,7 @@ function renderGames() {
   for (const [id, entry] of cards) {
     if (!matched.has(id)) { entry.node.remove(); entry.painted = false; }
   }
+  const now = Date.now();
   filtered.forEach((game, position) => {
     const id = favoriteId(game);
     let entry = cards.get(id);
@@ -555,13 +633,25 @@ function renderGames() {
       entry = makeCard(game);
       cards.set(id, entry);
     }
+    const isNew = game.createdAt > 0 && game.createdAt <= now && now - game.createdAt < newWindowMs;
+    entry.newBadge.hidden = !isNew;
+    entry.badges.hidden = !isNew && !game.recommended;
     if (area.children[position] !== entry.node) area.insertBefore(entry.node, area.children[position] || null);
     if (!entry.painted) { paintThumbnail(entry.thumbnail, game); entry.painted = true; }
   });
   if (active && area.contains(active) && document.activeElement !== active) active.focus({preventScroll:true});
-  document.getElementById("empty").style.display = filtered.length ? "none" : "block";
+  const empty = document.getElementById("empty");
+  empty.style.display = filtered.length ? "none" : "block";
+  if (!filtered.length) {
+    const message = activeFilter === "recent" && !recent.length ? "まだ開いたゲームがありません。"
+      : activeFilter === "recommended" && !extraFeatures ? (catalogLoaded ? "管理者おすすめはまだ利用できません。" : "ゲーム一覧を読み込み中…")
+      : activeFilter === "recommended" && !keyword ? "管理者おすすめのゲームはまだありません。"
+      : "条件に合うゲームが見つかりませんでした。";
+    if (empty.textContent !== message) empty.textContent = message;
+  }
 }
 
+for (const [key, button] of Object.entries(filters)) button.addEventListener("click", () => selectFilter(key));
 document.getElementById("search").addEventListener("input", renderGames);
 document.getElementById("reload").addEventListener("click", () => window.location.reload());
 sortSelect.addEventListener("change", () => {
@@ -574,7 +664,7 @@ refreshGames();
 loadCounts();
 
 // 一覧と閲覧数を定期的に更新。
-setInterval(() => { refreshGames(); loadCounts(); }, 20000);
+setInterval(() => { refreshGames(); loadCounts(); renderGames(); }, 20000);
 window.addEventListener("focus", refreshGames);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") refreshGames();

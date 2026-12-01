@@ -3,6 +3,14 @@
 // 画像のアップロードには、実行ユーザー自身のGoogle Driveへの保存権限が必要。
 const PREFIX = 'GAME_LINK_';
 const COUNT_PREFIX = 'GAME_COUNT_';
+const REPORT_PREFIX = 'GAME_REPORT_';
+const REPORT_TYPES = Object.freeze({
+  black:'画面が真っ黒・読み込まれない',
+  broken:'リンク切れ・エラーが出る',
+  blocked:'アクセスがブロックされる',
+  other:'その他'
+});
+const REPORT_COOLDOWN_MS = 60 * 1000;
 const SESSION_SECONDS = 900;
 const LOCK_MS = 15 * 60 * 1000;
 const MAX_THUMB_BASE64 = 120000;
@@ -62,7 +70,8 @@ function games_(props) {
 function publicGame_(g) {
   return {id:g.id,name:g.name,url:g.url,description:g.description,image:g.image||'',
     emoji:g.emoji||'🎮',color:g.color||'#344e80',
-    thumbVersion:g.thumbVersion||'',revision:Number(g.revision||0)};
+    thumbVersion:g.thumbVersion||'',revision:Number(g.revision||0),
+    createdAt:Number(g.createdAt||0),recommended:g.recommended===true};
 }
 function counts_(props,ids) {
   const all=props.getProperties();
@@ -74,6 +83,7 @@ function doGet(e) {
   const p=(e&&e.parameter)||{};
   if(p.action==='admin')return HtmlService.createHtmlOutput(ADMIN_HTML)
     .setTitle('GAME HUB 管理者').addMetaTag('viewport','width=device-width, initial-scale=1');
+  if(p.action==='reportForm')return reportPage_(p.ids||'');
   const callback=p.callback||'';
   if(callback&&!/^[a-zA-Z_$][a-zA-Z0-9_$]{0,119}$/.test(callback))
     return ContentService.createTextOutput('Invalid callback');
@@ -89,7 +99,7 @@ function doGet(e) {
       store.setProperty(key,String(count));return {ok:true,id:id,count:count};
     });
   }else if(p.action==='games'){
-    result={ok:true,games:games_(props).map(publicGame_)};
+    result={ok:true,catalogTools:true,games:games_(props).map(publicGame_)};
   }else if(p.action==='thumbnail'){
     const parts=(p.ids||'').split(':');
     result=getGameThumbnail(parts[0],parts[1]);
@@ -174,6 +184,44 @@ function getAdminGames(token) {
   const games=games_(props);
   return {ok:true,games:games.map(publicGame_),counts:counts_(props,games.map(g=>g.id))};
 }
+// Store only fixed reasons, counts and times. No account, device ID or free text is collected.
+function reportRecord_(raw) {
+  try{const parsed=JSON.parse(raw||'{}');return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};}
+  catch(_){return {};}
+}
+function reportGameProblem(id,reason) {
+  if(!validId_(id)||typeof reason!=='string'||!Object.prototype.hasOwnProperty.call(REPORT_TYPES,reason))
+    return {ok:false,error:'ゲームまたは報告の種類が不正です。'};
+  return locked_(props=>{
+    if(!gameById_(props,id))return {ok:false,error:'ゲームが見つかりません。'};
+    const key=REPORT_PREFIX+id, record=reportRecord_(props.getProperty(key)), previous=record[reason], now=Date.now();
+    if(previous&&now-Number(previous.lastAt||0)<REPORT_COOLDOWN_MS)return {ok:true,already:true};
+    record[reason]={count:Math.min(999999,(Number(previous&&previous.count)||0)+1),lastAt:now};
+    props.setProperty(key,JSON.stringify(record));
+    return {ok:true};
+  });
+}
+function getAdminReports(token) {
+  const props=PropertiesService.getScriptProperties();
+  if(!sessionValid_(props,token))return {ok:false,expired:true,error:'再ログインしてください。'};
+  const stored=props.getProperties();
+  const reports=games_(props).map(game=>{
+    const record=reportRecord_(stored[REPORT_PREFIX+game.id]);
+    const issues=Object.entries(REPORT_TYPES).flatMap(([key,label])=>{
+      const item=record[key];
+      return item&&item.count>0&&item.lastAt>0?[{label,count:item.count,lastAt:item.lastAt}]:[];
+    }).sort((a,b)=>b.lastAt-a.lastAt);
+    return {name:game.name,url:game.url,issues,lastAt:issues.length?issues[0].lastAt:0};
+  }).filter(item=>item.lastAt).sort((a,b)=>b.lastAt-a.lastAt);
+  return {ok:true,reports};
+}
+function reportPage_(id) {
+  const game=gameById_(PropertiesService.getScriptProperties(),id);
+  const config=JSON.stringify(game?{id:game.id,name:game.name}:null).replace(/</g,'\\u003c');
+  return HtmlService.createHtmlOutput(REPORT_HTML.replace('__REPORT_CONFIG__',()=>config))
+    .setTitle('GAME HUB 不具合報告').addMetaTag('viewport','width=device-width, initial-scale=1');
+}
+
 function imageFolder_(props) {
   const existing=props.getProperty('GAME_THUMB_FOLDER_ID');
   if(existing)return DriveApp.getFolderById(existing);
@@ -225,6 +273,7 @@ function saveGame(token,input) {
     const id=editing?old.id:'added_'+Utilities.getUuid().replace(/-/g,'').toLowerCase();
     const createdAt=editing?Number(old.createdAt||0):Math.max(Date.now(),Number(props.getProperty('LAST_ADDED_AT')||0)+1);
     const game={id:id,name:name,url:url,description:description,createdAt:createdAt,
+      recommended:typeof input.recommended==='boolean'?input.recommended:!!(old&&old.recommended),
       emoji:old&&old.emoji||'🎮',color:old&&old.color||'#344e80',revision:Number(old&&old.revision||0)+1,
       image:old&&old.image||'',thumbnailFile:old&&old.thumbnailFile||'',thumbVersion:old&&old.thumbVersion||''};
     const mode=input.imageMode||'keep';
@@ -269,6 +318,50 @@ function addGame(token,input) {
     image:input.image,imageMode:input.image?'url':'none'});
 }
 
+const REPORT_HTML = `
+<!doctype html>
+<html lang="ja"><head><base target="_top"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10121c;color:#fff;font:16px system-ui,sans-serif}
+header{background:linear-gradient(120deg,#5534c9,#1769c9);padding:22px max(5%,20px);font-size:22px;font-weight:700}
+main{width:min(560px,calc(100% - 24px));margin:30px auto;padding:22px;background:#1c2030;border:1px solid #363b50;border-radius:16px}
+h1{margin:0 0 12px;font-size:24px;overflow-wrap:anywhere}p{line-height:1.6;color:#c9d3ed}
+label{display:block;font-weight:700}select,button{display:block;width:100%;min-height:44px;margin-top:8px;border-radius:8px;border:1px solid #566587;background:#243354;color:#fff;font:inherit;padding:9px}button{margin-top:16px;cursor:pointer;background:#2868c4;font-weight:700}button:disabled{opacity:.6}
+a{color:#bcd4ff}#reportStatus{color:#fff}
+</style></head><body><header>🎮 GAME HUB</header>
+<main><h1 id="reportTitle">不具合を報告</h1>
+<form id="reportForm" hidden>
+  <p>理由を選んで、管理者に知らせます。名前や連絡先は不要です。</p>
+  <label for="reportReason">理由</label>
+  <select id="reportReason" required>
+    <option value="">選んでください</option><option value="black">画面が真っ黒・読み込まれない</option>
+    <option value="broken">リンク切れ・エラーが出る</option><option value="blocked">アクセスがブロックされる</option><option value="other">その他</option>
+  </select>
+  <button id="sendReport" type="submit">報告を送信</button>
+</form>
+<p id="reportStatus" role="status"></p>
+<p><a href="https://unitywebglplayer.onrender.com/">GAME HUBへ戻る</a></p>
+</main>
+<script>
+(function(){
+  const game=__REPORT_CONFIG__;
+  const el=id=>document.getElementById(id);
+  const form=el('reportForm'),status=el('reportStatus'),send=el('sendReport'),reason=el('reportReason');
+  if(!game){status.textContent='このゲームは見つかりませんでした。';return;}
+  el('reportTitle').textContent=game.name+'の不具合を報告';
+  form.hidden=false;
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(send.disabled||!reason.value)return;
+    send.disabled=true;status.textContent='送信中…';
+    google.script.run.withSuccessHandler(result=>{
+      if(result&&result.ok){form.hidden=true;status.textContent=result.already?'同じ内容は直前に受け付けています。':'報告を受け付けました。ありがとうございます。';}
+      else{send.disabled=false;status.textContent=result&&result.error||'送信できませんでした。';}
+    }).withFailureHandler(()=>{send.disabled=false;status.textContent='通信に失敗しました。もう一度お試しください。';}).reportGameProblem(game.id,reason.value);
+  });
+})();
+</script></body></html>
+`;
 const ADMIN_HTML = `
 <!doctype html>
 <html lang="ja"><head><base target="_top"><meta charset="utf-8">
@@ -314,6 +407,7 @@ dialog::backdrop{background:#020817bc}
 .hint{font-size:12px;color:#a8b8cc;margin:8px 0 16px}.footer{padding:30px;text-align:center;color:#777}
 [hidden]{display:none!important}
 @media(max-width:540px){header{padding:25px 5%}header h1{font-size:29px}.container{padding:20px 14px}.panel,dialog{padding:18px}.toolbar{gap:10px}.toolbar h2{font-size:20px}.games{grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))}.dialog-top h2{font-size:20px}}
+.report-list{margin:0 0 24px}.report-list summary{cursor:pointer;font-weight:700;padding:6px 0}.report-list h3{font-size:16px;margin:0}.report-list li{margin:5px 0}.report-item{border-top:1px solid var(--line);padding:12px 0}.report-item a{color:#bcd4ff;overflow-wrap:anywhere}.report-status{margin:0}.recommend-check{display:flex;align-items:center;gap:10px;padding:0 0 12px}.recommend-check input{width:20px;height:20px;accent-color:#72b5ff}.game-recommended{display:inline-block;background:#2b3768;color:#e1e9ff;border-radius:20px;font-size:12px;padding:4px 9px;margin:0 15px 10px}
 </style></head><body>
 <header><h1>🎮 GAME HUB</h1><p id="headerText">管理者ログイン</p></header>
 <main class="container">
@@ -326,6 +420,12 @@ dialog::backdrop{background:#020817bc}
 <div class="toolbar"><h2>🎮 ゲーム一覧</h2><div class="actions"><button id="openAdd" class="primary" type="button">＋ リンクを追加</button><button id="logout" type="button">ログアウト</button></div></div>
 <input id="search" type="search" placeholder="🔍 ゲームを検索..." aria-label="ゲームを検索">
 <p id="dashboardStatus" class="status" role="status"></p>
+<details id="reportsPanel" class="panel report-list">
+<summary>⚠ 開けない・不具合の報告</summary>
+<div class="actions"><button id="refreshReports" type="button">報告を更新</button></div>
+<p id="reportListStatus" class="status report-status" role="status"></p>
+<div id="reportRows"></div>
+</details>
 <div id="games" class="games"></div><div id="empty" class="empty" hidden>ゲームが見つかりませんでした。</div>
 </section>
 </main>
@@ -335,6 +435,7 @@ dialog::backdrop{background:#020817bc}
 <label for="name">タイトル（ゲーム名）</label><input id="name" required maxlength="100" placeholder="ゲーム名">
 <label for="url">URL</label><input id="url" required type="url" maxlength="1500" placeholder="https://example.com">
 <label for="description">説明文</label><textarea id="description" required maxlength="600" placeholder="ゲームの説明"></textarea>
+<label for="recommended" class="recommend-check"><input id="recommended" type="checkbox"> ★ 管理者おすすめにする</label>
 <label>サムネイル</label>
 <div id="dropZone" class="drop">
 <p>画像をここにドラッグ＆ドロップ</p>
@@ -354,7 +455,7 @@ dialog::backdrop{background:#020817bc}
 'use strict';
 const el=id=>document.getElementById(id);
 const rawBase='https://raw.githubusercontent.com/Hibiki2026/Unitywebglplayer/main/';
-let token='',timer=null,sessionRev=0,listRev=0,games=[],counts={},loaded=false;
+let token='',timer=null,sessionRev=0,listRev=0,reportRev=0,games=[],counts={},loaded=false;
 let editing=null,imageMode='none',imageData='',imageBusy=false,saving=false,imageRev=0;
 const thumbnailCache=new Map();
 const jpegPattern=/^data:image\\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
@@ -387,6 +488,7 @@ function renderGames(){
     const card=make('article','game');
     const a=make('a','game-main');a.href=safeHttps(game.url)||'#';a.target='_blank';a.rel='noopener noreferrer';
     a.appendChild(make('div','game-name',game.name));
+    if(game.recommended)a.appendChild(make('span','game-recommended','★ 管理者おすすめ'));
     const thumb=make('div','thumbnail');thumb.style.background=game.color||'#344e80';a.appendChild(thumb);
     showImage(thumb,'',game.emoji||'🎮');
     a.appendChild(make('div','game-description',game.description));
@@ -398,8 +500,34 @@ function renderGames(){
   }
   el('empty').hidden=!loaded||filtered.length!==0;
 }
+function loadReports(){
+  if(!token)return;
+  const current=sessionRev,request=++reportRev;
+  status('reportListStatus','読み込み中…');
+  google.script.run.withSuccessHandler(result=>{
+    if(current!==sessionRev||request!==reportRev)return;
+    if(result&&result.expired){logout(result.error);return;}
+    if(!result||!result.ok||!Array.isArray(result.reports)){status('reportListStatus','報告を取得できませんでした。',true);return;}
+    const area=el('reportRows');area.textContent='';
+    status('reportListStatus',result.reports.length?'報告のあるゲーム：'+result.reports.length+'件':'まだ報告はありません。');
+    const dt=new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'short'});
+    for(const item of result.reports){
+      const row=make('section','report-item'),heading=make('h3'),link=make('a','',item.name),list=make('ul');
+      link.href=safeHttps(item.url)||'#';link.target='_blank';link.rel='noopener noreferrer';
+      heading.appendChild(link);row.appendChild(heading);
+      for(const issue of item.issues)list.appendChild(make('li','',issue.label+'：'+issue.count+'件（最終 '+dt.format(new Date(issue.lastAt))+'）'));
+      row.appendChild(list);area.appendChild(row);
+    }
+  }).withFailureHandler(()=>{
+    if(current===sessionRev&&request===reportRev)status('reportListStatus','通信に失敗しました。',true);
+  }).getAdminReports(token);
+}
+el('reportsPanel').addEventListener('toggle',()=>{if(el('reportsPanel').open)loadReports();});
+el('refreshReports').addEventListener('click',loadReports);
 function logout(message){
-  sessionRev++;listRev++;imageRev++;const old=token;token='';clearTimeout(timer);timer=null;
+  sessionRev++;listRev++;reportRev++;imageRev++;
+  el('reportsPanel').open=false;el('reportRows').textContent='';status('reportListStatus','');
+  const old=token;token='';clearTimeout(timer);timer=null;
   if(old)google.script.run.withFailureHandler(()=>{}).logoutAdmin(old);
   saving=false;imageBusy=false;editing=null;imageData='';thumbnailCache.clear();games=[];counts={};loaded=false;
   if(el('editDialog').open)el('editDialog').close();
@@ -435,7 +563,7 @@ el('loginForm').addEventListener('submit',e=>{
 function updateControls(){
   el('saveButton').disabled=saving||imageBusy;
   el('cancelEdit').disabled=saving;el('closeDialog').disabled=saving;
-  for(const id of ['name','url','description','imageUrl','pickFile','removeImage','keepImage','imageFile'])el(id).disabled=saving;
+  for(const id of ['name','url','description','recommended','imageUrl','pickFile','removeImage','keepImage','imageFile'])el(id).disabled=saving;
 }
 function previewOriginal(){
   const rev=++imageRev;
@@ -451,6 +579,7 @@ function openEditor(game){
   editing=game||null;el('editForm').reset();imageBusy=false;saving=false;
   el('dialogTitle').textContent=editing?'ゲームを編集':'リンクを追加';
   el('name').value=editing?editing.name:'';el('url').value=editing?editing.url:'';el('description').value=editing?editing.description:'';
+  el('recommended').checked=!!(editing&&editing.recommended);
   el('keepImage').hidden=!editing;status('editStatus','');
   el('editDialog').showModal();previewOriginal();el('name').focus();
 }
@@ -510,7 +639,7 @@ el('imageUrl').addEventListener('input',()=>{
 el('editForm').addEventListener('submit',e=>{
   e.preventDefault();if(!token||saving||imageBusy)return;
   const request=sessionRev;
-  const data={id:editing?editing.id:'',revision:editing?editing.revision:0,name:el('name').value,url:el('url').value,description:el('description').value,imageMode:imageMode,image:el('imageUrl').value,imageData:imageData};
+  const data={id:editing?editing.id:'',revision:editing?editing.revision:0,name:el('name').value,url:el('url').value,description:el('description').value,recommended:el('recommended').checked,imageMode:imageMode,image:el('imageUrl').value,imageData:imageData};
   saving=true;updateControls();status('editStatus','保存中…');
   google.script.run.withSuccessHandler(r=>{
     if(request!==sessionRev)return;saving=false;updateControls();
