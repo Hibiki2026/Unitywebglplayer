@@ -21,6 +21,8 @@ header {
   background: linear-gradient(120deg,#5534c9,#1769c9);
 }
 
+.header-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
 header h1 {
   margin: 0;
   font-size: 38px;
@@ -43,17 +45,32 @@ header p { color: #ddd; }
   background: #1c2030;
   color: white;
   font-size: 16px;
-  margin-bottom: 30px;
+  margin-bottom: 18px;
+}
+.list-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+.list-toolbar h2 { margin: 0; }
+.sort-control { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #d9def2; }
+.control, .favorite {
+  min-height: 44px; border: 1px solid #505b78; border-radius: 10px;
+  background: #27314b; color: white; font: inherit; font-weight: bold; cursor: pointer;
+}
+.control { padding: 8px 12px; font-size: 16px; }
+.reload { flex-shrink: 0; font-size: 14px; background: #131f44; }
+.control:hover, .favorite:hover { border-color: #99caff; }
+.control:focus-visible, .favorite:focus-visible, .game-main:focus-visible { outline: 2px solid #8ed4ff; outline-offset: -3px; }
+@media (max-width: 540px) {
+  header h1 { font-size: clamp(20px, 6vw, 31px); letter-spacing: 1px; }
+  .list-toolbar { gap: 10px; }
+  .list-toolbar h2 { font-size: 21px; }
 }
 
 .games {
   display: grid;
-  grid-template-columns: repeat(auto-fill,minmax(230px,1fr));
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,230px),1fr));
   gap: 24px;
 }
 
 .game {
-  display: block;
   background: #1c2030;
   border: 1px solid #30364b;
   border-radius: 16px;
@@ -61,7 +78,15 @@ header p { color: #ddd; }
   text-decoration: none;
   color: white;
   transition: .2s;
+  position: relative;
+  display: flex;
 }
+.game-main { display: block; width: 100%; text-decoration: none; color: inherit; }
+.favorite {
+  position: absolute; top: 7px; right: 8px; min-width: 44px;
+  display: grid; place-items: center; font-size: 24px; line-height: 1;
+}
+.favorite[aria-pressed="true"] { background: #422342; color: #ff91b9; border-color: #ff91b9; }
 
 .game:hover {
   transform: translateY(-5px);
@@ -70,7 +95,8 @@ header p { color: #ddd; }
 }
 
 .game-name {
-  padding: 15px 15px 12px;
+  padding: 17px 60px 16px 15px;
+  overflow-wrap: anywhere;
   font-size: 19px;
   font-weight: bold;
 }
@@ -136,7 +162,10 @@ footer{padding-bottom:70px}
 <body>
 
 <header>
-  <h1>🎮 GAME HUB</h1>
+  <div class="header-row">
+    <h1>🎮 GAME HUB</h1>
+    <button id="reload" type="button" class="control reload"><span aria-hidden="true">↻</span> 再読み込み</button>
+  </div>
   <p>お気に入りのゲームを見つけよう！</p>
 </header>
 
@@ -146,10 +175,20 @@ footer{padding-bottom:70px}
     class="search"
     id="search"
     placeholder="🔍 ゲームを検索..."
-    oninput="renderGames()"
+    type="search"
+    aria-label="ゲームを検索"
   >
 
-  <h2>🎮 ゲーム一覧</h2>
+  <div class="list-toolbar">
+    <h2>🎮 ゲーム一覧</h2>
+    <label class="sort-control" for="sortOrder">並べ替え
+      <select id="sortOrder" class="control">
+        <option value="added">追加順（古い順）</option>
+        <option value="views">閲覧数順</option>
+        <option value="favorites">お気に入り優先</option>
+      </select>
+    </label>
+  </div>
 
   <div class="games" id="games"></div>
 
@@ -248,6 +287,20 @@ const adminGameAliases = new Map(Object.entries({
 }));
 let games = baseGames.slice();
 const counts = Object.create(null);
+const cards = new Map();
+const sortSelect = document.getElementById("sortOrder");
+function readPreference(key, fallback) {
+  try { return JSON.parse(localStorage.getItem("gameHub." + key)) ?? fallback; }
+  catch (_) { return fallback; }
+}
+function savePreference(key, value) {
+  try { localStorage.setItem("gameHub." + key, JSON.stringify(value)); } catch (_) {}
+}
+const savedFavorites = readPreference("favorites", []);
+const favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites.filter(id => typeof id === "string") : []);
+const savedOrder = readPreference("sortOrder", "added");
+sortSelect.value = ["added", "views", "favorites"].includes(savedOrder) ? savedOrder : "added";
+const favoriteId = game => game.legacyId || game.id;
 document.getElementById("adminLink").href = GAS_URL + "?action=admin";
 let refreshing = false;
 function safeHttps(value) {
@@ -287,7 +340,7 @@ function refreshGames() {
     refreshing = false;
     if (!data || !data.ok || !Array.isArray(data.games)) return;
     const builtin = new Map(baseGames.map(g => [g.id, g]));
-    const seen = new Set(), overrides = new Map(), added = [];
+    const seen = new Set(), represented = new Set(), registered = [];
     for (const g of data.games) {
       if (!g || typeof g.id !== "string" ||
           (!builtin.has(g.id) && !/^added_[a-f0-9]{32}$/.test(g.id)) ||
@@ -301,12 +354,23 @@ function refreshGames() {
         image:safeImage(g.image),emoji:base ? base.emoji || "🎮" : "🎮",
         color:base ? base.color || "#344e80" : "#344e80",
         thumbVersion:typeof g.thumbVersion === "string" && /^[a-f0-9]{32}$/.test(g.thumbVersion) ? g.thumbVersion : ""};
-      if (base) overrides.set(base.id,item); else added.push(item);
+      if (base && represented.has(base.id)) continue;
+      if (base) represented.add(base.id);
+      registered.push(item);
     }
-    const next = baseGames.map(g => overrides.get(g.id) || g).concat(added);
+    // Keep the two original games first, including when GAS omits their records.
+    // The remaining registered cards follow the order returned by GAS.
+    const original = baseGames.slice(0, 2).map(game => registered.find(item => item.id === game.id) || game);
+    const originalIds = new Set(original.map(game => game.id));
+    const next = original.concat(
+      baseGames.slice(2).filter(g => !represented.has(g.id)),
+      registered.filter(g => !originalIds.has(g.id))
+    );
     const currentKeys=new Set(next.filter(g=>g.thumbVersion).map(g=>g.id+":"+g.thumbVersion));
     for(const key of thumbnailCache.keys())if(!currentKeys.has(key))thumbnailCache.delete(key);
-    if (JSON.stringify(next) !== JSON.stringify(games)) { games = next; renderGames(); }
+    if (JSON.stringify(next) !== JSON.stringify(games)) {
+      games = next; renderGames(); loadCounts();
+    }
     else {
       document.querySelectorAll("[data-thumb-retry]").forEach(el=>{
         const game=games.find(g=>g.id===el.dataset.thumbRetry);
@@ -377,108 +441,139 @@ function displayCount(game) {
   return Number(counts[game.id] || 0) + (game.legacyId ? Number(counts[game.legacyId] || 0) : 0);
 }
 
+function updateCounts() {
+  for (const game of games) {
+    const entry = cards.get(favoriteId(game));
+    if (entry) entry.number.textContent = displayCount(game).toLocaleString();
+  }
+  if (sortSelect.value !== "added") renderGames();
+}
+
 function loadCounts() {
-  const ids = Array.from(new Set(games.flatMap(g => g.legacyId ? [g.id, g.legacyId] : [g.id]))).join(",");
-
-  if (!ids) return;
-
-  requestGAS("counts", ids, data => {
-    if (!data || !data.counts) return;
-
-    Object.assign(counts, data.counts);
-
-    document.querySelectorAll("[data-count-id]").forEach(el => {
-      const game = games.find(g => g.id === el.dataset.countId);
-      if (!game) return;
-      el.innerHTML =
-        "<strong>" + displayCount(game).toLocaleString() +
-        "</strong> 回クリック";
+  const ids = Array.from(new Set(games.flatMap(g => g.legacyId ? [g.id, g.legacyId] : [g.id])));
+  // GAS accepts up to 150 IDs. Small batches also keep the URL within typical limits.
+  for (let i = 0; i < ids.length; i += 40) {
+    requestGAS("counts", ids.slice(i, i + 40).join(","), data => {
+      if (!data || !data.counts) return;
+      for (const [id, count] of Object.entries(data.counts)) {
+        counts[id] = Math.max(counts[id] || 0, Number(count) || 0);
+      }
+      updateCounts();
     });
-  });
+  }
 }
 
 function recordClick(id) {
   requestGAS("click", id, data => {
     if (!data || !data.ok) return;
-    counts[id] = data.count;
-    const el = document.querySelector(
-      '[data-count-id="' + id + '"]'
-    );
-
-    const game = games.find(g => g.id === id);
-    if (el && game) {
-      el.innerHTML =
-        "<strong>" + displayCount(game).toLocaleString() +
-        "</strong> 回クリック";
-    }
+    counts[id] = Math.max(counts[id] || 0, Number(data.count) || 0);
+    updateCounts();
   });
+}
+
+function makeCard(game) {
+  const id = favoriteId(game);
+  const node = document.createElement("article");
+  node.className = "game";
+
+  const link = document.createElement("a");
+  link.className = "game-main";
+  link.href = game.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.addEventListener("click", () => recordClick(game.id));
+
+  const name = document.createElement("div");
+  name.className = "game-name";
+  name.textContent = game.name;
+
+  const thumbnail = document.createElement("div");
+  thumbnail.className = "thumbnail";
+  thumbnail.style.background = game.color || "#344e80";
+
+  const description = document.createElement("div");
+  description.className = "game-description";
+  description.textContent = game.description;
+
+  const count = document.createElement("div");
+  count.className = "click-count";
+  count.dataset.countId = game.id;
+  const number = document.createElement("strong");
+  number.textContent = displayCount(game).toLocaleString();
+  count.append(number, " 回クリック");
+  link.append(name, thumbnail, description, count);
+
+  const favorite = document.createElement("button");
+  favorite.type = "button";
+  favorite.className = "favorite";
+  favorite.setAttribute("aria-label", game.name + "のお気に入り");
+  function paintFavorite() {
+    const selected = favorites.has(id);
+    favorite.textContent = selected ? "♥" : "♡";
+    favorite.setAttribute("aria-pressed", String(selected));
+    favorite.title = selected ? "お気に入りから外す" : "お気に入りに追加";
+  }
+  paintFavorite();
+  favorite.addEventListener("click", () => {
+    if (favorites.has(id)) favorites.delete(id); else favorites.add(id);
+    savePreference("favorites", Array.from(favorites));
+    paintFavorite();
+    if (sortSelect.value === "favorites") renderGames();
+  });
+  node.append(link, favorite);
+  return {node, thumbnail, number, signature:JSON.stringify(game), painted:false};
 }
 
 function renderGames() {
   const area = document.getElementById("games");
-  const keyword =
-    document.getElementById("search").value.toLowerCase();
-
-  area.innerHTML = "";
-
+  const keyword = document.getElementById("search").value.trim().toLowerCase();
+  const active = document.activeElement;
+  const mode = sortSelect.value;
+  const liveIds = new Set(games.map(favoriteId));
+  for (const [id, entry] of cards) {
+    if (!liveIds.has(id)) { entry.node.remove(); cards.delete(id); }
+  }
   const filtered = games.filter(game =>
     game.name.toLowerCase().includes(keyword) ||
     game.description.toLowerCase().includes(keyword)
   );
-
-  filtered.forEach(game => {
-    const card = document.createElement("a");
-
-    card.className = "game";
-    card.href = game.url;
-    card.target = "_blank";
-    card.rel = "noopener noreferrer";
-
-    card.addEventListener("click", () => {
-      recordClick(game.id);
+  if (mode !== "added") {
+    filtered.sort((a, b) => {
+      const favoriteDiff = mode === "favorites" ? Number(favorites.has(favoriteId(b))) - Number(favorites.has(favoriteId(a))) : 0;
+      return favoriteDiff || displayCount(b) - displayCount(a);
     });
-
-    const name = document.createElement("div");
-    name.className = "game-name";
-    name.textContent = game.name;
-
-    const thumbnail = document.createElement("div");
-    thumbnail.className = "thumbnail";
-    thumbnail.style.background = game.color || '#344e80';
-
-    // Paint after the card has been attached to the document.
-
-    const description = document.createElement("div");
-    description.className = "game-description";
-    description.textContent = game.description;
-
-    const count = document.createElement("div");
-    count.className = "click-count";
-    count.dataset.countId = game.id;
-    count.innerHTML =
-      "<strong>" +
-      displayCount(game).toLocaleString() +
-      "</strong> 回クリック";
-
-    card.appendChild(name);
-    card.appendChild(thumbnail);
-    card.appendChild(description);
-    card.appendChild(count);
-
-    area.appendChild(card);
-    paintThumbnail(thumbnail, game);
+  }
+  const matched = new Set(filtered.map(favoriteId));
+  for (const [id, entry] of cards) {
+    if (!matched.has(id)) { entry.node.remove(); entry.painted = false; }
+  }
+  filtered.forEach((game, position) => {
+    const id = favoriteId(game);
+    let entry = cards.get(id);
+    if (!entry || entry.signature !== JSON.stringify(game)) {
+      if (entry) entry.node.remove();
+      entry = makeCard(game);
+      cards.set(id, entry);
+    }
+    if (area.children[position] !== entry.node) area.insertBefore(entry.node, area.children[position] || null);
+    if (!entry.painted) { paintThumbnail(entry.thumbnail, game); entry.painted = true; }
   });
-
-  document.getElementById("empty").style.display =
-    filtered.length ? "none" : "block";
-
-  loadCounts();
+  if (active && area.contains(active) && document.activeElement !== active) active.focus({preventScroll:true});
+  document.getElementById("empty").style.display = filtered.length ? "none" : "block";
 }
+
+document.getElementById("search").addEventListener("input", renderGames);
+document.getElementById("reload").addEventListener("click", () => window.location.reload());
+sortSelect.addEventListener("change", () => {
+  savePreference("sortOrder", sortSelect.value);
+  renderGames();
+});
 
 renderGames();
 refreshGames();
+loadCounts();
 
-// 登録順を維持しながら全員の最新データを取得。
+// 一覧と閲覧数を定期的に更新。
 setInterval(() => { refreshGames(); loadCounts(); }, 20000);
 window.addEventListener("focus", refreshGames);
 document.addEventListener("visibilitychange", () => {

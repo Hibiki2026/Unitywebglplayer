@@ -388,11 +388,13 @@ function renderGames(){
     const a=make('a','game-main');a.href=safeHttps(game.url)||'#';a.target='_blank';a.rel='noopener noreferrer';
     a.appendChild(make('div','game-name',game.name));
     const thumb=make('div','thumbnail');thumb.style.background=game.color||'#344e80';a.appendChild(thumb);
-    showImage(thumb,'',game.emoji||'🎮');loadThumbnail(game,src=>{if(thumb.isConnected)showImage(thumb,src,game.emoji||'🎮')});
+    showImage(thumb,'',game.emoji||'🎮');
     a.appendChild(make('div','game-description',game.description));
     const count=make('div','click-count');count.appendChild(make('strong','',Number(counts[game.id]||0).toLocaleString()));count.append(' 回クリック');a.appendChild(count);
     card.appendChild(a);
     const actions=make('div','card-actions'),button=make('button','','✎ 編集');button.type='button';button.addEventListener('click',()=>openEditor(game));actions.appendChild(button);card.appendChild(actions);area.appendChild(card);
+    // URL thumbnails resolve synchronously; attach the card before checking isConnected.
+    loadThumbnail(game,src=>{if(thumb.isConnected)showImage(thumb,src,game.emoji||'🎮')});
   }
   el('empty').hidden=!loaded||filtered.length!==0;
 }
