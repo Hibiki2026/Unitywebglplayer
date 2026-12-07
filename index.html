@@ -527,6 +527,123 @@ function recordClick(id) {
   });
 }
 
+const GAME_LAUNCH_ART = {
+  "vr": [
+    "#61f5e2",
+    "#4278ff",
+    "<path d=\"M48 12 83 32v40L48 92 13 72V32zM48 52l35-20M48 52 13 32m35 20v40\"/><path class=\"echo\" d=\"m48 2 44 25v50L48 102 4 77V27z\"/>"
+  ],
+  "race": [
+    "#ffc858",
+    "#f46a67",
+    "<path d=\"M18 65 29 43l18-5h23l11 15 12 6v13H12V66zM35 45l-8 13h42L59 44\"/><circle cx=\"28\" cy=\"74\" r=\"9\"/><circle cx=\"75\" cy=\"74\" r=\"9\"/><path class=\"echo\" d=\"M1 43h19M2 52h14m75 38H56M44 90H12\"/>"
+  ],
+  "sport": [
+    "#61f5b0",
+    "#3989ff",
+    "<path class=\"echo\" d=\"M10 80h82M20 71V28h64v43M25 28l23-17 31 17\"/><circle cx=\"52\" cy=\"57\" r=\"27\"/><path d=\"m52 43 13 9-5 15H44l-5-15zM52 30v13m25 3-12 6m3 30-8-15m-24 15 8-15M27 46l12 6\"/>"
+  ],
+  "fruit": [
+    "#ff8370",
+    "#49df80",
+    "<path class=\"echo\" d=\"M40 27c-8-11-17-9-26-4m58 2c6-10 15-13 22-10\"/><path d=\"M14 45h78a39 39 0 0 1-78 0zm5 12h67\"/><path d=\"m36 64 3 4m13-8v6m16-2-3 4M52 18v12m-6-6h12\"/>"
+  ],
+  "space": [
+    "#c0a2ff",
+    "#4fbcff",
+    "<ellipse class=\"echo\" cx=\"53\" cy=\"51\" rx=\"46\" ry=\"19\" transform=\"rotate(-29 53 51)\"/><circle cx=\"53\" cy=\"51\" r=\"22\"/><circle cx=\"84\" cy=\"20\" r=\"6\"/><path d=\"M12 26h10m-5-5v10m59 47h13m-6-6v12M39 46a14 14 0 0 1 13-9\"/>"
+  ],
+  "arcade": [
+    "#e3a5ff",
+    "#67baff",
+    "<rect x=\"15\" y=\"27\" width=\"74\" height=\"52\" rx=\"13\"/><path d=\"M30 54h19m-9-9v18m21-4h3m8-10h3\"/><path class=\"echo\" d=\"m35 18 17-9 17 9M35 88l17 9 17-9\"/>"
+  ]
+};
+const GAME_LAUNCH_CSS = "\n*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0b0d1d;color:#f6f3ff;font:16px system-ui,sans-serif}\nbody{min-height:100vh;min-height:100svh;display:grid;place-items:center;isolation:isolate;overflow:hidden;padding:20px;text-align:center}\nbody::before{content:\"\";position:fixed;inset:-5%;z-index:-1;background:radial-gradient(ellipse at 50% 48%,color-mix(in srgb,var(--tone) 29%,#11172c),transparent 54%),repeating-linear-gradient(0deg,#8494fc16 0 1px,transparent 1px 30px),repeating-linear-gradient(90deg,#8494fc16 0 1px,transparent 1px 30px);animation:grid .95s ease-out both}\n.launch{width:min(100%,600px);display:grid;justify-items:center;gap:9px;animation:arrive .95s cubic-bezier(.18,.8,.3,1) both}\n.mark{position:relative;display:grid;place-items:center;width:clamp(114px,26vmin,187px);aspect-ratio:1;color:var(--glow);margin-bottom:9px}\n.mark::before,.mark::after{content:\"\";position:absolute;inset:0;border:1px solid var(--glow);border-radius:50%;box-shadow:0 0 24px color-mix(in srgb,var(--tone) 42%,transparent);animation:ring .85s ease-out both}\n.mark::after{animation-delay:.10s}\nsvg{width:63%;height:63%;overflow:visible;filter:drop-shadow(0 0 8px var(--tone));animation:symbol .75s cubic-bezier(.18,.8,.3,1) both}\n.echo{opacity:.45}\n.small{margin:0;letter-spacing:.3em;color:var(--glow);font-weight:750;font-size:.67rem}\nh1{margin:0;font-size:clamp(1.25rem,5.1vw,2.35rem);overflow-wrap:anywhere;line-height:1.2}\na{margin-top:9px;padding:8px;color:#f0e9ff;font-size:.85rem;text-underline-offset:4px}\n@keyframes arrive{0%{opacity:0;transform:translateY(12px) scale(.94)}22%,74%{opacity:1;transform:none}100%{opacity:.8;transform:scale(1.035)}}\n@keyframes ring{0%{transform:scale(.58);opacity:.7}100%{transform:scale(1.32);opacity:0}}\n@keyframes symbol{0%{opacity:0;transform:scale(.55) rotate(-12deg)}60%{opacity:1;transform:scale(1.07)}100%{opacity:1;transform:none}}\n@keyframes grid{from{transform:scale(.92);opacity:0}to{transform:scale(1);opacity:1}}\n.mark[data-theme=race] svg{animation-name:drive}.mark[data-theme=sport] svg{animation-name:roll}.mark[data-theme=fruit] svg{animation-name:drop}.mark[data-theme=space] svg{animation-name:orbit}.mark[data-theme=vr] svg{animation-name:build}\n@keyframes drive{0%{opacity:0;transform:translateX(-75%) skewX(-13deg)}65%{opacity:1;transform:translateX(7%)}100%{transform:none}}@keyframes roll{0%{opacity:0;transform:translateX(-46%) rotate(-105deg)}70%{opacity:1;transform:translateX(4%) rotate(8deg)}100%{transform:none}}@keyframes drop{0%{opacity:0;transform:translateY(-55%) scale(.86)}62%{opacity:1;transform:translateY(8%) scale(1.05,.9)}82%{transform:translateY(-4%)}100%{transform:none}}@keyframes orbit{0%{opacity:0;transform:scale(.55) rotate(-45deg)}75%{opacity:1;transform:scale(1.06) rotate(5deg)}100%{transform:none}}@keyframes build{0%{opacity:0;transform:scale(.55) rotateY(65deg)}72%{opacity:1;transform:scale(1.06) rotateY(-8deg)}100%{transform:none}}\n@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}\n";
+
+function gameLaunchTheme(game) {
+  let path = "";
+  try { path = new URL(game.url).pathname.toLowerCase(); } catch (_) {}
+  if (path.includes("vrcraft")) return "vr";
+  if (/plateaudrive|\/vehicles\//.test(path)) return "race";
+  if (/bumperball/.test(path)) return "sport";
+  if (/\/suika(?:\/|$)/.test(path)) return "fruit";
+  if (/digilabchristmas/.test(path)) return "space";
+  return "arcade";
+}
+
+function playGameLaunch(event, link, game) {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey ||
+      event.metaKey || event.shiftKey || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const url = safeHttps(link.href);
+  if (!url) return;
+  // Open within the original tap: opening after the animation can be blocked.
+  let tab;
+  try { tab = window.open("", "_blank"); } catch (_) { return; }
+  if (!tab) return; // Native link remains available when a popup is denied.
+  try {
+    tab.opener = null;
+    const d = tab.document;
+    d.documentElement.lang = "ja";
+    d.title = game.name + " / GAME HUB";
+    const viewport = d.createElement("meta");
+    viewport.name = "viewport";
+    viewport.content = "width=device-width,initial-scale=1,viewport-fit=cover";
+    const referrer = d.createElement("meta");
+    referrer.name = "referrer";
+    referrer.content = "no-referrer";
+    const theme = gameLaunchTheme(game);
+    const palette = GAME_LAUNCH_ART[theme];
+    d.documentElement.style.setProperty("--glow", palette[0]);
+    d.documentElement.style.setProperty("--tone", palette[1]);
+    const css = d.createElement("style");
+    css.textContent = GAME_LAUNCH_CSS;
+    d.head.append(viewport, referrer, css);
+    const content = d.createElement("main");
+    content.className = "launch";
+    const mark = d.createElement("div");
+    mark.className = "mark";
+    mark.dataset.theme = theme;
+    mark.setAttribute("aria-hidden", "true");
+    // Only fixed, local SVG art is assigned as markup.
+    mark.innerHTML = '<svg viewBox="0 0 104 104" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">' + palette[2] + '</svg>';
+    const badge = d.createElement("p");
+    badge.className = "small";
+    badge.textContent = "GAME HUB";
+    const name = d.createElement("h1");
+    name.textContent = game.name;
+    const skip = d.createElement("a");
+    skip.href = url;
+    skip.rel = "noreferrer";
+    skip.referrerPolicy = "no-referrer";
+    skip.textContent = "すぐ開く →";
+    content.append(mark, badge, name, skip);
+    d.body.replaceChildren(content);
+    // An independent fallback still works if the GAME HUB tab is closed.
+    const refresh = d.createElement("meta");
+    refresh.httpEquiv = "refresh";
+    refresh.content = "1;url=" + url;
+    d.head.append(refresh);
+    let started = false;
+    function go() {
+      if (started || tab.closed) return;
+      started = true;
+      try { tab.location.replace(url); } catch (_) {}
+    }
+    content.addEventListener("animationend", e => { if (e.target === content) go(); });
+    skip.addEventListener("click", e => {
+      if (e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        go();
+      }
+    });
+    event.preventDefault();
+  } catch (_) {
+    try { tab.close(); } catch (_) {}
+    // Incompatible browser: keep original link and click tracking.
+  }
+}
+
 function makeCard(game) {
   const id = favoriteId(game);
   const node = document.createElement("article");
@@ -537,7 +654,10 @@ function makeCard(game) {
   link.href = game.url;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.addEventListener("click", () => openGame(game));
+  link.addEventListener("click", event => {
+    playGameLaunch(event, link, game);
+    openGame(game);
+  });
   link.addEventListener("auxclick", event => { if (event.button === 1) openGame(game); });
 
   const name = document.createElement("div");
