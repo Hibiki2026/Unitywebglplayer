@@ -1,8 +1,807 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="ja">
-<meta charset="utf-8">
+<head>
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>メンテナンス中</title>
-<style>body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:#fff;color:#222;font:600 20px system-ui,sans-serif;text-align:center}p{margin:24px}</style>
-<p>現在メンテナンス中です。</p>
+<title>GAME HUB</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #10121c;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+
+header {
+  padding: 35px 6%;
+  background: linear-gradient(120deg,#5534c9,#1769c9);
+}
+
+.header-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+header h1 {
+  margin: 0;
+  font-size: 38px;
+  letter-spacing: 3px;
+}
+
+header p { color: #ddd; }
+
+.container {
+  max-width: 1250px;
+  margin: auto;
+  padding: 30px 20px;
+}
+
+.search {
+  width: 100%;
+  padding: 16px;
+  border: 1px solid #363b50;
+  border-radius: 12px;
+  background: #1c2030;
+  color: white;
+  font-size: 16px;
+  margin-bottom: 18px;
+}
+.list-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+.list-toolbar h2 { margin: 0; }
+.sort-control { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #d9def2; }
+.control, .favorite {
+  min-height: 44px; border: 1px solid #505b78; border-radius: 10px;
+  background: #27314b; color: white; font: inherit; font-weight: bold; cursor: pointer;
+}
+.control { padding: 8px 12px; font-size: 16px; }
+.reload { flex-shrink: 0; font-size: 14px; background: #131f44; }
+.control:hover, .favorite:hover { border-color: #99caff; }
+.control:focus-visible, .favorite:focus-visible, .game-main:focus-visible { outline: 2px solid #8ed4ff; outline-offset: -3px; }
+@media (max-width: 540px) {
+  header h1 { font-size: clamp(20px, 6vw, 31px); letter-spacing: 1px; }
+  .list-toolbar { gap: 10px; }
+  .list-toolbar h2 { font-size: 21px; }
+}
+
+.games {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,230px),1fr));
+  gap: 24px;
+}
+
+.game {
+  background: #1c2030;
+  border: 1px solid #30364b;
+  border-radius: 16px;
+  overflow: hidden;
+  text-decoration: none;
+  color: white;
+  transition: .2s;
+  position: relative;
+  display: flex;
+}
+.game-main { display: block; width: 100%; text-decoration: none; color: inherit; }
+.favorite {
+  position: absolute; top: 7px; right: 8px; min-width: 44px;
+  display: grid; place-items: center; font-size: 24px; line-height: 1;
+}
+.favorite[aria-pressed="true"] { background: #422342; color: #ff91b9; border-color: #ff91b9; }
+
+.game:hover {
+  transform: translateY(-5px);
+  border-color: #8177ff;
+  box-shadow: 0 10px 30px #0007;
+}
+
+.game-name {
+  padding: 17px 60px 16px 15px;
+  overflow-wrap: anywhere;
+  font-size: 19px;
+  font-weight: bold;
+}
+
+.thumbnail {
+  width: 100%;
+  aspect-ratio: 16/9;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+
+.thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbnail .emoji {
+  font-size: 70px;
+  filter: drop-shadow(0 5px 8px #0008);
+}
+
+.game-description {
+  padding: 12px 15px 5px;
+  color: #aeb4c9;
+  font-size: 13px;
+}
+
+.click-count {
+  padding: 12px 15px 16px;
+  color: #a9b2d0;
+  font-size: 13px;
+}
+
+.click-count strong {
+  color: #72b5ff;
+  font-size: 19px;
+  margin-right: 4px;
+}
+
+.empty {
+  display: none;
+  text-align: center;
+  padding: 50px;
+  color: #999;
+}
+
+footer {
+  padding: 35px;
+  text-align: center;
+  color: #777;
+}
+
+footer{padding-bottom:70px}
+.filters { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; }
+.filters button { font-size:14px; }
+.filters button[aria-pressed="true"] { background:#273878; border-color:#b5c3ff; }
+.game { flex-direction:column; }
+.game-main { flex:1; }
+.game-badges { display:flex; flex-wrap:wrap; gap:6px; padding:0 15px 10px; }
+.game-badges[hidden] { display:none; }
+.game-badge { border-radius:20px; background:#2b3768; color:#e1e9ff; padding:4px 9px; font-size:12px; font-weight:700; }
+.new-badge { background:#4a2920; color:#ffcf8e; }
+.game-tools { padding:0 14px 10px; border-top:1px solid #30364b; }
+.report-link { display:inline-flex; align-items:center; min-height:44px; color:#cbd5f6; font-size:13px; text-underline-offset:3px; }
+.report-link:hover { color:#fff; }
+</style>
+<link rel="stylesheet" href="./announcements.css?v=1">
+<script defer src="./announcements.js?v=1"></script>
+</head>
+
+<body>
+
+<header>
+  <div class="header-row">
+    <h1>🎮 GAME HUB</h1>
+    <button id="reload" type="button" class="control reload"><span aria-hidden="true">↻</span> 再読み込み</button>
+  </div>
+  <p>お気に入りのゲームを見つけよう！</p>
+</header>
+
+<div class="container">
+<section class="site-announcements" data-announcement-site="unity" aria-labelledby="site-announcement-heading" hidden>
+  <h2 id="site-announcement-heading">お知らせ</h2>
+  <div class="site-announcement-items"></div>
+</section>
+
+  <input
+    class="search"
+    id="search"
+    placeholder="🔍 ゲームを検索..."
+    type="search"
+    aria-label="ゲームを検索"
+  >
+
+  <div class="list-toolbar">
+    <h2>🎮 ゲーム一覧</h2>
+    <label class="sort-control" for="sortOrder">並べ替え
+      <select id="sortOrder" class="control">
+        <option id="defaultSort" value="added">追加順（古い順）</option>
+        <option value="views">閲覧数順</option>
+        <option value="favorites">お気に入り優先</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="filters" role="group" aria-label="ゲームの絞り込み">
+    <button id="filterAll" class="control" type="button" aria-pressed="true">すべて</button>
+    <button id="filterRecent" class="control" type="button" aria-pressed="false">最近開いたゲーム</button>
+    <button id="filterRecommended" class="control" type="button" aria-pressed="false">管理者おすすめ</button>
+  </div>
+  <div class="games" id="games"></div>
+
+  <div class="empty" id="empty" role="status">
+    ゲームが見つかりませんでした。
+  </div>
+
+</div>
+
+<footer>GAME HUB</footer>
+
+<script>
+
+/* ==================================================
+   🎮🎮🎮 ゲーム追加場所 🎮🎮🎮
+
+   ゲームを追加するときは、この部分だけ編集！
+
+   id          : 他のゲームと重複しないID
+   name        : 自分で付けるゲーム名
+   url         : ゲームのURL
+   description : ゲームの説明
+   image       : 生成したサムネイル画像の場所
+   emoji       : 画像がない場合の絵文字
+   color       : 画像がない場合の背景色
+
+   ================================================== */
+
+const baseGames = [
+
+  // ▼▼▼ ここから追加 ▼▼▼
+{
+  id: "benkiotoko",
+  name: "BenkiOtoko",
+  url: "https://bakuon.xsrv.jp/bakumatsu_work/benkiotoko_webgl_v3/",
+  description: "ラバーカップ（スッポン）をグルグル回して壁に引っ掛け、建物や障害物を登っていく3Dアクションゲーム！",
+  image: "benkiotoko.png",
+  emoji: "🚽",
+  color: "#8e44ad"
+},
+
+{
+  id: "vrcraft",
+  name: "VR Craft",
+  url: "https://www.kanazawa-it.ac.jp/challengelab/contents/VRCraft/index.html",
+  description: "VR空間を舞台にしたアスレチックゲーム。",
+  image: "vrcraft.png"
+},
+
+{
+  id: "plateau-drive",
+  name: "ぷらっとドライブ in 沼津",
+  url: "https://www.is.kyusan-u.ac.jp/~goshi/plateaudrive/",
+  description: "3Dで再現された沼津の街を走り、安全運転を練習するシミュレーター。",
+  image: "thumbnails/plateau-drive.webp"
+},
+
+{
+  id: "p2vehicle",
+  name: "P2Vehicle",
+  url: "https://www.sirxy.com/unity3d/Vehicles/index.html",
+  description: "Unity WebGLの3D車両シミュレーター。",
+  image: "thumbnails/p2vehicle.webp"
+},
+
+{
+  id: "bumper-ball",
+  name: "Bumper Ball",
+  url: "https://content.gotsoccer.com/games/bumperball/",
+  description: "狙いを定めてボールを弾き、ゴールを決めるサッカーゲーム。",
+  image: "thumbnails/bumper-ball.webp"
+},
+
+  // ▲▲▲ ここまで追加 ▲▲▲
+
+];
+
+/* ==================================================
+   🌐 オンライン設定
+   GASのURLをここに貼り付ける
+   ================================================== */
+
+const GAS_URL = "https://script.google.com/macros/s/AKfycbwepzh_4fIHekryJuRwoGx8oJ-iMfZ2uoAOeoCHrANFZBteOuJvYvT1RpYvlPBgxcPX4g/exec";
+
+/* ==================================================
+   以下は基本的に変更不要
+   ================================================== */
+
+// These three cards now have editable records in GAME HUB Admin.
+// Keep the static entries as offline defaults and keep their original click totals.
+const adminGameAliases = new Map(Object.entries({
+  "added_2f7b93b7a64f42368da7120cfc63d03a": "plateau-drive",
+  "added_1e60b9ceb9944da5a22a33bac878edf8": "p2vehicle",
+  "added_8755def2196f44c999122262ed76b3bb": "bumper-ball"
+}));
+let games = baseGames.slice();
+const counts = Object.create(null);
+const cards = new Map();
+const sortSelect = document.getElementById("sortOrder");
+function readPreference(key, fallback) {
+  try { return JSON.parse(localStorage.getItem("gameHub." + key)) ?? fallback; }
+  catch (_) { return fallback; }
+}
+function savePreference(key, value) {
+  try { localStorage.setItem("gameHub." + key, JSON.stringify(value)); } catch (_) {}
+}
+const savedFavorites = readPreference("favorites", []);
+const favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites.filter(id => typeof id === "string") : []);
+const savedOrder = readPreference("sortOrder", "added");
+sortSelect.value = ["added", "views", "favorites"].includes(savedOrder) ? savedOrder : "added";
+const favoriteId = game => game.legacyId || game.id;
+const recentSaved = readPreference("recent", []);
+let recent = Array.isArray(recentSaved) ? [...new Set(recentSaved.filter(id => typeof id === "string"))].slice(0, 30) : [];
+let activeFilter = "all";
+let catalogLoaded = false;
+let extraFeatures = false;
+const filters = {
+  all:document.getElementById("filterAll"),
+  recent:document.getElementById("filterRecent"),
+  recommended:document.getElementById("filterRecommended")
+};
+const newWindowMs = 7 * 24 * 60 * 60 * 1000;
+function selectFilter(filter) {
+  activeFilter = filter;
+  for (const [key, button] of Object.entries(filters)) button.setAttribute("aria-pressed", String(key === filter));
+  document.getElementById("defaultSort").textContent = filter === "recent" ? "開いた順（新しい順）" : "追加順（古い順）";
+  renderGames();
+}
+function openGame(game) {
+  const id = favoriteId(game);
+  recent = [id, ...recent.filter(item => item !== id)].slice(0, 30);
+  savePreference("recent", recent);
+  recordClick(game.id);
+  if (activeFilter === "recent") renderGames();
+}
+let refreshing = false;
+function safeHttps(value) {
+  if(typeof value !== "string") return "";
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && !u.username && !u.password ? u.href : "";
+  } catch (_) { return ""; }
+}
+const thumbnailCache = new Map();
+function safeImage(value) {
+  if (value === "benkiotoko.png" || value === "vrcraft.png") return value;
+  if (typeof value === "string" && /^thumbnails\/[a-z0-9-]+\.webp$/.test(value)) return value;
+  return safeHttps(value);
+}
+function catalogImage(value, gameUrl) {
+  const image = safeImage(value);
+  // Refresh the revised cover for visitors who cached the original artwork.
+  if (gameUrl === "https://hulmo.jp/digilab-games/DigilabChristmas2024V3/" &&
+      image === "https://unitywebglplayer.onrender.com/thumbnails/digilab-christmas.webp") {
+    return image + "?v=98ffcae";
+  }
+  return image;
+}
+function getThumbnail(game, callback) {
+  if (!game.thumbVersion) { callback(safeImage(game.image)); return; }
+  const key = game.id + ":" + game.thumbVersion;
+  if (!thumbnailCache.has(key)) {
+    const p = new Promise(resolve => {
+      requestGAS("thumbnail", key, data => {
+        const img = data && data.image;
+        if (data && data.ok && data.version === game.thumbVersion &&
+            typeof img === "string" && img.length <= 120030 &&
+            /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(img)) resolve(img);
+        else { thumbnailCache.delete(key); resolve(""); }
+      });
+    });
+    thumbnailCache.set(key, p);
+  }
+  thumbnailCache.get(key).then(callback);
+}
+function refreshGames() {
+  if (refreshing) return;
+  refreshing = true;
+  requestGAS("games", "", data => {
+    refreshing = false;
+    if (!data || !data.ok || !Array.isArray(data.games)) return;
+    const firstResponse = !catalogLoaded || extraFeatures !== (data.catalogTools === true);
+    catalogLoaded = true;
+    extraFeatures = data.catalogTools === true;
+    const builtin = new Map(baseGames.map(g => [g.id, g]));
+    const seen = new Set(), represented = new Set(), registered = [];
+    for (const g of data.games) {
+      if (!g || typeof g.id !== "string" ||
+          (!builtin.has(g.id) && !/^added_[a-f0-9]{32}$/.test(g.id)) ||
+          seen.has(g.id) || typeof g.name !== "string" || typeof g.description !== "string") continue;
+      const url = safeHttps(g.url);
+      if (!url) continue;
+      seen.add(g.id);
+      const legacyId = adminGameAliases.get(g.id);
+      const base = builtin.get(legacyId || g.id);
+      const item = {id:g.id,legacyId,name:g.name,url,description:g.description,
+        image:catalogImage(g.image, url),emoji:base ? base.emoji || "🎮" : "🎮",
+        canReport:extraFeatures, recommended:g.recommended === true,
+        createdAt:Number.isSafeInteger(g.createdAt) && g.createdAt > 0 ? g.createdAt : 0,
+        color:base ? base.color || "#344e80" : "#344e80",
+        thumbVersion:typeof g.thumbVersion === "string" && /^[a-f0-9]{32}$/.test(g.thumbVersion) ? g.thumbVersion : ""};
+      if (base && represented.has(base.id)) continue;
+      if (base) represented.add(base.id);
+      registered.push(item);
+    }
+    // Keep the two original games first, including when GAS omits their records.
+    // The remaining registered cards follow the order returned by GAS.
+    const original = baseGames.slice(0, 2).map(game => registered.find(item => item.id === game.id) || game);
+    const originalIds = new Set(original.map(game => game.id));
+    const next = original.concat(
+      baseGames.slice(2).filter(g => !represented.has(g.id)),
+      registered.filter(g => !originalIds.has(g.id))
+    );
+    const currentKeys=new Set(next.filter(g=>g.thumbVersion).map(g=>g.id+":"+g.thumbVersion));
+    for(const key of thumbnailCache.keys())if(!currentKeys.has(key))thumbnailCache.delete(key);
+    if (JSON.stringify(next) !== JSON.stringify(games)) {
+      games = next; renderGames(); loadCounts();
+    }
+    else {
+      if (firstResponse) renderGames();
+      document.querySelectorAll("[data-thumb-retry]").forEach(el=>{
+        const game=games.find(g=>g.id===el.dataset.thumbRetry);
+        if(game)paintThumbnail(el,game);
+      });
+    }
+  });
+}
+function paintThumbnail(thumbnail, game) {
+  thumbnail.replaceChildren();
+  delete thumbnail.dataset.thumbRetry;
+  const fallback = () => {
+    thumbnail.replaceChildren();
+    const emoji=document.createElement("span");
+    emoji.className="emoji";
+    emoji.textContent=game.emoji||"🎮";
+    thumbnail.appendChild(emoji);
+  };
+  fallback();
+  getThumbnail(game,src=>{
+    if(!thumbnail.isConnected)return;
+    if(!src){if(game.thumbVersion)thumbnail.dataset.thumbRetry=game.id;return;}
+    const img=document.createElement("img");
+    if (src.startsWith("thumbnails/")) { img.loading="lazy"; img.decoding="async"; }
+    img.alt=game.name;
+    img.onerror=()=>{fallback();if(game.thumbVersion){thumbnailCache.delete(game.id+":"+game.thumbVersion);thumbnail.dataset.thumbRetry=game.id;}};
+    thumbnail.replaceChildren(img);img.src=src;
+  });
+}
+
+function requestGAS(action, ids, callback) {
+  if (!GAS_URL.startsWith("https://")) {
+    callback(null);
+    return;
+  }
+
+  const callbackName =
+    "gasCallback_" + Date.now() + "_" +
+    Math.random().toString(36).slice(2);
+
+  const script = document.createElement("script");
+
+  const params = new URLSearchParams({
+    action: action,
+    callback: callbackName
+  });
+
+  if (ids) params.set("ids", ids);
+
+  let done = false;
+  const timeout = setTimeout(() => finish(null), 15000);
+  function finish(data) {
+    if (done) return;
+    done = true;
+    clearTimeout(timeout);
+    delete window[callbackName];
+    script.remove();
+    callback(data);
+  }
+  window[callbackName] = finish;
+  script.onerror = () => finish(null);
+
+  script.src = GAS_URL + "?" + params.toString();
+  document.body.appendChild(script);
+}
+
+function displayCount(game) {
+  return Number(counts[game.id] || 0) + (game.legacyId ? Number(counts[game.legacyId] || 0) : 0);
+}
+
+function updateCounts() {
+  for (const game of games) {
+    const entry = cards.get(favoriteId(game));
+    if (entry) entry.number.textContent = displayCount(game).toLocaleString();
+  }
+  if (sortSelect.value !== "added") renderGames();
+}
+
+function loadCounts() {
+  const ids = Array.from(new Set(games.flatMap(g => g.legacyId ? [g.id, g.legacyId] : [g.id])));
+  // GAS accepts up to 150 IDs. Small batches also keep the URL within typical limits.
+  for (let i = 0; i < ids.length; i += 40) {
+    requestGAS("counts", ids.slice(i, i + 40).join(","), data => {
+      if (!data || !data.counts) return;
+      for (const [id, count] of Object.entries(data.counts)) {
+        counts[id] = Math.max(counts[id] || 0, Number(count) || 0);
+      }
+      updateCounts();
+    });
+  }
+}
+
+function recordClick(id) {
+  requestGAS("click", id, data => {
+    if (!data || !data.ok) return;
+    counts[id] = Math.max(counts[id] || 0, Number(data.count) || 0);
+    updateCounts();
+  });
+}
+
+const GAME_LAUNCH_ART = {
+  "vr": [
+    "#61f5e2",
+    "#4278ff",
+    "<path d=\"M48 12 83 32v40L48 92 13 72V32zM48 52l35-20M48 52 13 32m35 20v40\"/><path class=\"echo\" d=\"m48 2 44 25v50L48 102 4 77V27z\"/>"
+  ],
+  "race": [
+    "#ffc858",
+    "#f46a67",
+    "<path d=\"M18 65 29 43l18-5h23l11 15 12 6v13H12V66zM35 45l-8 13h42L59 44\"/><circle cx=\"28\" cy=\"74\" r=\"9\"/><circle cx=\"75\" cy=\"74\" r=\"9\"/><path class=\"echo\" d=\"M1 43h19M2 52h14m75 38H56M44 90H12\"/>"
+  ],
+  "sport": [
+    "#61f5b0",
+    "#3989ff",
+    "<path class=\"echo\" d=\"M10 80h82M20 71V28h64v43M25 28l23-17 31 17\"/><circle cx=\"52\" cy=\"57\" r=\"27\"/><path d=\"m52 43 13 9-5 15H44l-5-15zM52 30v13m25 3-12 6m3 30-8-15m-24 15 8-15M27 46l12 6\"/>"
+  ],
+  "fruit": [
+    "#ff8370",
+    "#49df80",
+    "<path class=\"echo\" d=\"M40 27c-8-11-17-9-26-4m58 2c6-10 15-13 22-10\"/><path d=\"M14 45h78a39 39 0 0 1-78 0zm5 12h67\"/><path d=\"m36 64 3 4m13-8v6m16-2-3 4M52 18v12m-6-6h12\"/>"
+  ],
+  "space": [
+    "#c0a2ff",
+    "#4fbcff",
+    "<ellipse class=\"echo\" cx=\"53\" cy=\"51\" rx=\"46\" ry=\"19\" transform=\"rotate(-29 53 51)\"/><circle cx=\"53\" cy=\"51\" r=\"22\"/><circle cx=\"84\" cy=\"20\" r=\"6\"/><path d=\"M12 26h10m-5-5v10m59 47h13m-6-6v12M39 46a14 14 0 0 1 13-9\"/>"
+  ],
+  "arcade": [
+    "#e3a5ff",
+    "#67baff",
+    "<rect x=\"15\" y=\"27\" width=\"74\" height=\"52\" rx=\"13\"/><path d=\"M30 54h19m-9-9v18m21-4h3m8-10h3\"/><path class=\"echo\" d=\"m35 18 17-9 17 9M35 88l17 9 17-9\"/>"
+  ]
+};
+const GAME_LAUNCH_CSS = "\n*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0b0d1d;color:#f6f3ff;font:16px system-ui,sans-serif}\nbody{min-height:100vh;min-height:100svh;display:grid;place-items:center;isolation:isolate;overflow:hidden;padding:20px;text-align:center}\nbody::before{content:\"\";position:fixed;inset:-5%;z-index:-1;background:radial-gradient(ellipse at 50% 48%,color-mix(in srgb,var(--tone) 29%,#11172c),transparent 54%),repeating-linear-gradient(0deg,#8494fc16 0 1px,transparent 1px 30px),repeating-linear-gradient(90deg,#8494fc16 0 1px,transparent 1px 30px);animation:grid .95s ease-out both}\n.launch{width:min(100%,600px);display:grid;justify-items:center;gap:9px;animation:arrive .95s cubic-bezier(.18,.8,.3,1) both}\n.mark{position:relative;display:grid;place-items:center;width:clamp(114px,26vmin,187px);aspect-ratio:1;color:var(--glow);margin-bottom:9px}\n.mark::before,.mark::after{content:\"\";position:absolute;inset:0;border:1px solid var(--glow);border-radius:50%;box-shadow:0 0 24px color-mix(in srgb,var(--tone) 42%,transparent);animation:ring .85s ease-out both}\n.mark::after{animation-delay:.10s}\nsvg{width:63%;height:63%;overflow:visible;filter:drop-shadow(0 0 8px var(--tone));animation:symbol .75s cubic-bezier(.18,.8,.3,1) both}\n.echo{opacity:.45}\n.small{margin:0;letter-spacing:.3em;color:var(--glow);font-weight:750;font-size:.67rem}\nh1{margin:0;font-size:clamp(1.25rem,5.1vw,2.35rem);overflow-wrap:anywhere;line-height:1.2}\na{margin-top:9px;padding:8px;color:#f0e9ff;font-size:.85rem;text-underline-offset:4px}\n@keyframes arrive{0%{opacity:0;transform:translateY(12px) scale(.94)}22%,74%{opacity:1;transform:none}100%{opacity:.8;transform:scale(1.035)}}\n@keyframes ring{0%{transform:scale(.58);opacity:.7}100%{transform:scale(1.32);opacity:0}}\n@keyframes symbol{0%{opacity:0;transform:scale(.55) rotate(-12deg)}60%{opacity:1;transform:scale(1.07)}100%{opacity:1;transform:none}}\n@keyframes grid{from{transform:scale(.92);opacity:0}to{transform:scale(1);opacity:1}}\n.mark[data-theme=race] svg{animation-name:drive}.mark[data-theme=sport] svg{animation-name:roll}.mark[data-theme=fruit] svg{animation-name:drop}.mark[data-theme=space] svg{animation-name:orbit}.mark[data-theme=vr] svg{animation-name:build}\n@keyframes drive{0%{opacity:0;transform:translateX(-75%) skewX(-13deg)}65%{opacity:1;transform:translateX(7%)}100%{transform:none}}@keyframes roll{0%{opacity:0;transform:translateX(-46%) rotate(-105deg)}70%{opacity:1;transform:translateX(4%) rotate(8deg)}100%{transform:none}}@keyframes drop{0%{opacity:0;transform:translateY(-55%) scale(.86)}62%{opacity:1;transform:translateY(8%) scale(1.05,.9)}82%{transform:translateY(-4%)}100%{transform:none}}@keyframes orbit{0%{opacity:0;transform:scale(.55) rotate(-45deg)}75%{opacity:1;transform:scale(1.06) rotate(5deg)}100%{transform:none}}@keyframes build{0%{opacity:0;transform:scale(.55) rotateY(65deg)}72%{opacity:1;transform:scale(1.06) rotateY(-8deg)}100%{transform:none}}\n@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}\n";
+
+function gameLaunchTheme(game) {
+  let path = "";
+  try { path = new URL(game.url).pathname.toLowerCase(); } catch (_) {}
+  if (path.includes("vrcraft")) return "vr";
+  if (/plateaudrive|\/vehicles\//.test(path)) return "race";
+  if (/bumperball/.test(path)) return "sport";
+  if (/\/suika(?:\/|$)/.test(path)) return "fruit";
+  if (/digilabchristmas/.test(path)) return "space";
+  return "arcade";
+}
+
+function playGameLaunch(event, link, game) {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey ||
+      event.metaKey || event.shiftKey || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const url = safeHttps(link.href);
+  if (!url) return;
+  // Open within the original tap: opening after the animation can be blocked.
+  let tab;
+  try { tab = window.open("", "_blank"); } catch (_) { return; }
+  if (!tab) return; // Native link remains available when a popup is denied.
+  try {
+    tab.opener = null;
+    const d = tab.document;
+    d.documentElement.lang = "ja";
+    d.title = game.name + " / GAME HUB";
+    const viewport = d.createElement("meta");
+    viewport.name = "viewport";
+    viewport.content = "width=device-width,initial-scale=1,viewport-fit=cover";
+    const referrer = d.createElement("meta");
+    referrer.name = "referrer";
+    referrer.content = "no-referrer";
+    const theme = gameLaunchTheme(game);
+    const palette = GAME_LAUNCH_ART[theme];
+    d.documentElement.style.setProperty("--glow", palette[0]);
+    d.documentElement.style.setProperty("--tone", palette[1]);
+    const css = d.createElement("style");
+    css.textContent = GAME_LAUNCH_CSS;
+    d.head.append(viewport, referrer, css);
+    const content = d.createElement("main");
+    content.className = "launch";
+    const mark = d.createElement("div");
+    mark.className = "mark";
+    mark.dataset.theme = theme;
+    mark.setAttribute("aria-hidden", "true");
+    // Only fixed, local SVG art is assigned as markup.
+    mark.innerHTML = '<svg viewBox="0 0 104 104" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">' + palette[2] + '</svg>';
+    const badge = d.createElement("p");
+    badge.className = "small";
+    badge.textContent = "GAME HUB";
+    const name = d.createElement("h1");
+    name.textContent = game.name;
+    const skip = d.createElement("a");
+    skip.href = url;
+    skip.rel = "noreferrer";
+    skip.referrerPolicy = "no-referrer";
+    skip.textContent = "すぐ開く →";
+    content.append(mark, badge, name, skip);
+    d.body.replaceChildren(content);
+    // An independent fallback still works if the GAME HUB tab is closed.
+    const refresh = d.createElement("meta");
+    refresh.httpEquiv = "refresh";
+    refresh.content = "1;url=" + url;
+    d.head.append(refresh);
+    let started = false;
+    function go() {
+      if (started || tab.closed) return;
+      started = true;
+      try { tab.location.replace(url); } catch (_) {}
+    }
+    content.addEventListener("animationend", e => { if (e.target === content) go(); });
+    skip.addEventListener("click", e => {
+      if (e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        go();
+      }
+    });
+    event.preventDefault();
+  } catch (_) {
+    try { tab.close(); } catch (_) {}
+    // Incompatible browser: keep original link and click tracking.
+  }
+}
+
+function makeCard(game) {
+  const id = favoriteId(game);
+  const node = document.createElement("article");
+  node.className = "game";
+
+  const link = document.createElement("a");
+  link.className = "game-main";
+  link.href = game.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.addEventListener("click", event => {
+    playGameLaunch(event, link, game);
+    openGame(game);
+  });
+  link.addEventListener("auxclick", event => { if (event.button === 1) openGame(game); });
+
+  const name = document.createElement("div");
+  name.className = "game-name";
+  name.textContent = game.name;
+
+  const thumbnail = document.createElement("div");
+  thumbnail.className = "thumbnail";
+  thumbnail.style.background = game.color || "#344e80";
+
+  const description = document.createElement("div");
+  description.className = "game-description";
+  description.textContent = game.description;
+
+  const count = document.createElement("div");
+  count.className = "click-count";
+  count.dataset.countId = game.id;
+  const number = document.createElement("strong");
+  number.textContent = displayCount(game).toLocaleString();
+  count.append(number, " 回クリック");
+  const badges = document.createElement("div");
+  badges.className = "game-badges";
+  const newBadge = document.createElement("span");
+  newBadge.className = "game-badge new-badge";
+  newBadge.textContent = "NEW";
+  newBadge.title = "追加から7日以内";
+  badges.appendChild(newBadge);
+  if (game.recommended) {
+    const badge = document.createElement("span");
+    badge.className = "game-badge";
+    badge.textContent = "★ 管理者おすすめ";
+    badges.appendChild(badge);
+  }
+  link.append(name, badges, thumbnail, description, count);
+
+  const favorite = document.createElement("button");
+  favorite.type = "button";
+  favorite.className = "favorite";
+  favorite.setAttribute("aria-label", game.name + "のお気に入り");
+  function paintFavorite() {
+    const selected = favorites.has(id);
+    favorite.textContent = selected ? "♥" : "♡";
+    favorite.setAttribute("aria-pressed", String(selected));
+    favorite.title = selected ? "お気に入りから外す" : "お気に入りに追加";
+  }
+  paintFavorite();
+  favorite.addEventListener("click", () => {
+    if (favorites.has(id)) favorites.delete(id); else favorites.add(id);
+    savePreference("favorites", Array.from(favorites));
+    paintFavorite();
+    if (sortSelect.value === "favorites") renderGames();
+  });
+  node.append(link, favorite);
+  if (game.canReport) {
+    const tools = document.createElement("div");
+    tools.className = "game-tools";
+    const report = document.createElement("a");
+    report.className = "report-link";
+    report.textContent = "開けない・不具合を報告";
+    report.setAttribute("aria-label", game.name + "が開けない・不具合を報告（別タブ）");
+    report.href = GAS_URL + "?action=reportForm&ids=" + encodeURIComponent(game.id);
+    report.target = "_blank";
+    report.rel = "noopener noreferrer";
+    tools.appendChild(report);
+    node.appendChild(tools);
+  }
+  return {node, thumbnail, number, badges, newBadge, signature:JSON.stringify(game), painted:false};
+}
+
+function renderGames() {
+  const area = document.getElementById("games");
+  const keyword = document.getElementById("search").value.trim().toLowerCase();
+  const active = document.activeElement;
+  const mode = sortSelect.value;
+  const liveIds = new Set(games.map(favoriteId));
+  for (const [id, entry] of cards) {
+    if (!liveIds.has(id)) { entry.node.remove(); cards.delete(id); }
+  }
+  const recentOrder = new Map(recent.map((id, index) => [id,index]));
+  const filtered = games.filter(game =>
+    (activeFilter !== "recent" || recentOrder.has(favoriteId(game))) &&
+    (activeFilter !== "recommended" || game.recommended === true) &&
+    (game.name.toLowerCase().includes(keyword) || game.description.toLowerCase().includes(keyword))
+  );
+  if (activeFilter === "recent") filtered.sort((a,b) => recentOrder.get(favoriteId(a)) - recentOrder.get(favoriteId(b)));
+  if (mode !== "added") {
+    filtered.sort((a, b) => {
+      const favoriteDiff = mode === "favorites" ? Number(favorites.has(favoriteId(b))) - Number(favorites.has(favoriteId(a))) : 0;
+      return favoriteDiff || displayCount(b) - displayCount(a);
+    });
+  }
+  const matched = new Set(filtered.map(favoriteId));
+  for (const [id, entry] of cards) {
+    if (!matched.has(id)) { entry.node.remove(); entry.painted = false; }
+  }
+  const now = Date.now();
+  filtered.forEach((game, position) => {
+    const id = favoriteId(game);
+    let entry = cards.get(id);
+    if (!entry || entry.signature !== JSON.stringify(game)) {
+      if (entry) entry.node.remove();
+      entry = makeCard(game);
+      cards.set(id, entry);
+    }
+    const isNew = game.createdAt > 0 && game.createdAt <= now && now - game.createdAt < newWindowMs;
+    entry.newBadge.hidden = !isNew;
+    entry.badges.hidden = !isNew && !game.recommended;
+    if (area.children[position] !== entry.node) area.insertBefore(entry.node, area.children[position] || null);
+    if (!entry.painted) { paintThumbnail(entry.thumbnail, game); entry.painted = true; }
+  });
+  if (active && area.contains(active) && document.activeElement !== active) active.focus({preventScroll:true});
+  const empty = document.getElementById("empty");
+  empty.style.display = filtered.length ? "none" : "block";
+  if (!filtered.length) {
+    const message = activeFilter === "recent" && !recent.length ? "まだ開いたゲームがありません。"
+      : activeFilter === "recommended" && !extraFeatures ? (catalogLoaded ? "管理者おすすめはまだ利用できません。" : "ゲーム一覧を読み込み中…")
+      : activeFilter === "recommended" && !keyword ? "管理者おすすめのゲームはまだありません。"
+      : "条件に合うゲームが見つかりませんでした。";
+    if (empty.textContent !== message) empty.textContent = message;
+  }
+}
+
+for (const [key, button] of Object.entries(filters)) button.addEventListener("click", () => selectFilter(key));
+document.getElementById("search").addEventListener("input", renderGames);
+document.getElementById("reload").addEventListener("click", () => window.location.reload());
+sortSelect.addEventListener("change", () => {
+  savePreference("sortOrder", sortSelect.value);
+  renderGames();
+});
+
+renderGames();
+refreshGames();
+loadCounts();
+
+// 一覧と閲覧数を定期的に更新。
+setInterval(() => { refreshGames(); loadCounts(); renderGames(); }, 20000);
+window.addEventListener("focus", refreshGames);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshGames();
+});
+
+</script>
+
+</body>
 </html>
