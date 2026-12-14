@@ -169,6 +169,8 @@ footer{padding-bottom:70px}
 .report-link { display:inline-flex; align-items:center; min-height:44px; color:#cbd5f6; font-size:13px; text-underline-offset:3px; }
 .report-link:hover { color:#fff; }
 </style>
+<link rel="stylesheet" href="./announcements.css?v=1">
+<script defer src="./announcements.js?v=1"></script>
 </head>
 
 <body>
@@ -182,6 +184,10 @@ footer{padding-bottom:70px}
 </header>
 
 <div class="container">
+<section class="site-announcements" data-announcement-site="unity" aria-labelledby="site-announcement-heading" hidden>
+  <h2 id="site-announcement-heading">お知らせ</h2>
+  <div class="site-announcement-items"></div>
+</section>
 
   <input
     class="search"

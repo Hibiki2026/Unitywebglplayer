@@ -1,0 +1,38 @@
+.site-announcements[hidden] {
+  display: none;
+}
+
+.site-announcements {
+  box-sizing: border-box;
+  width: calc(100% - 24px);
+  max-width: 1060px;
+  margin: 12px auto;
+  padding: 10px 14px;
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 10px;
+  text-align: start;
+}
+
+.site-announcements h2,
+.site-announcements h3,
+.site-announcements p {
+  margin: 0;
+  color: inherit;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.site-announcements h2,
+.site-announcements h3 {
+  font-size: .95rem;
+}
+
+.site-announcements article {
+  margin-top: 7px;
+}
+
+.site-announcements p {
+  font-size: .9rem;
+  white-space: pre-wrap;
+}
