@@ -153,8 +153,6 @@ footer {
   color: #777;
 }
 
-.admin-link{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));right:14px;z-index:10;color:#bec6dc;background:#1c2030;border:1px solid #363b50;border-radius:9px;padding:9px 12px;font-size:12px;text-decoration:none;box-shadow:0 3px 12px #0005}
-.admin-link:hover,.admin-link:focus-visible{color:white;border-color:#8177ff}
 footer{padding-bottom:70px}
 .filters { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; }
 .filters button { font-size:14px; }
@@ -222,7 +220,6 @@ footer{padding-bottom:70px}
 </div>
 
 <footer>GAME HUB</footer>
-<a id="adminLink" class="admin-link" target="_blank" rel="noopener noreferrer">🔒 管理者</a>
 
 <script>
 
@@ -348,7 +345,6 @@ function openGame(game) {
   recordClick(game.id);
   if (activeFilter === "recent") renderGames();
 }
-document.getElementById("adminLink").href = GAS_URL + "?action=admin";
 let refreshing = false;
 function safeHttps(value) {
   if(typeof value !== "string") return "";
