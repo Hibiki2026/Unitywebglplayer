@@ -166,6 +166,8 @@ footer{padding-bottom:70px}
 .game-tools { padding:0 14px 10px; border-top:1px solid #30364b; }
 .report-link { display:inline-flex; align-items:center; justify-content:center; min-height:48px; padding:10px 16px; border:1px solid #8297c8; border-radius:10px; background:#263454; color:#edf3ff; font-size:15px; font-weight:750; text-decoration:none; white-space:nowrap; touch-action:manipulation; }
 .report-link:hover { color:#fff; }
+.header-links { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.header-links a:focus-visible { outline:2px solid #fff; outline-offset:3px; }
 </style>
 <link rel="stylesheet" href="./announcements.css?v=1">
 <script defer src="./announcements.js?v=1"></script>
@@ -180,7 +182,10 @@ footer{padding-bottom:70px}
     <button id="reload" type="button" class="control reload"><span aria-hidden="true">↻</span> 再読み込み</button>
   </div>
   <p>お気に入りのゲームを見つけよう！</p>
+  <nav class="header-links" aria-label="サービス情報">
   <a class="report-link" href="https://linkbase-admin-message.onrender.com/?target=Unity%20GAME%20HUB">バグ&amp;意見箱</a>
+  <a class="report-link" href="https://hibiki-mini-games-lite.onrender.com/terms.html#gamehub">利用規約</a>
+  </nav>
 </header>
 
 <div class="container">
