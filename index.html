@@ -814,5 +814,64 @@ document.addEventListener("visibilitychange", () => {
 
 </script>
 
+
+<!-- hiblink-chat-embed-v1 -->
+<style>
+#hiblink-chat-panel[hidden]{display:none!important}
+#hiblink-chat-panel{position:fixed;z-index:2147483000;right:max(10px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));bottom:max(12px,env(safe-area-inset-bottom));width:min(390px,calc(100vw - 20px));height:auto;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;background:#13243a;color:#eef5ff;border:1px solid #365778;border-radius:17px;box-shadow:0 14px 44px #0006;font:14px/1.4 system-ui,sans-serif}
+#hiblink-chat-panel .hl-chat-head{display:flex;align-items:center;gap:6px;padding:8px 10px;background:#172e48;color:#eef5ff;flex:0 0 auto}
+#hiblink-chat-panel .hl-chat-title{flex:1;font-weight:800;text-align:left;font-size:14px}
+#hiblink-chat-panel .hl-chat-open,#hiblink-chat-panel .hl-chat-close{border:1px solid #4b6884;border-radius:8px;background:#253f5c;color:#eef5ff;padding:6px 9px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:36px;min-width:36px;box-sizing:border-box;font:inherit;cursor:pointer;transform:none}
+#hiblink-chat-panel .hl-chat-close{font-size:19px}
+#hiblink-chat-panel iframe{display:block;border:0;width:100%;flex:1;min-height:0;background:#0b1423}
+#hiblink-chat-panel .hl-chat-loading{position:absolute;inset:52px 0 0;display:grid;place-content:center;text-align:center;gap:10px;padding:14px;background:#0b1423;color:#eef5ff}
+#hiblink-chat-panel .hl-chat-loading[hidden]{display:none}
+#hiblink-chat-panel .hl-chat-loading a{color:#b9d8ff}
+@media(max-width:480px){#hiblink-chat-panel{right:4px;top:max(4px,env(safe-area-inset-top));bottom:max(4px,env(safe-area-inset-bottom));width:calc(100vw - 8px);border-radius:12px}}
+</style>
+<script>
+(function(){
+'use strict';
+if(location.origin!=="https://hibiki-game-hub-lite.onrender.com")return;
+const room='gamehub';
+const base='https://script.google.com/macros/s/AKfycbx65kL6Fe4Q-3ovMdglOvOUlFOGMZO5QMoFyQnVo82vP8PjmYpS4sHuhePXQGZ4XRr9sA/exec?room='+room;
+const link=document.querySelector('a[href="'+base+'"]');
+if(!link)return;
+const panel=document.createElement('aside');panel.id='hiblink-chat-panel';panel.hidden=true;panel.setAttribute('aria-label','オープンチャット');
+panel.innerHTML='<div class="hl-chat-head"><span class="hl-chat-title">💬 オープンチャット</span><a class="hl-chat-open" target="_blank" rel="noopener noreferrer">別画面で開く</a><button type="button" class="hl-chat-close" aria-label="チャットを閉じる">×</button></div><div class="hl-chat-loading" role="status"><span>チャットを読み込んでいます…</span><a target="_blank" rel="noopener noreferrer">別画面で開く</a></div>';
+panel.querySelectorAll('a').forEach(a=>a.href=base);
+document.body.append(panel);
+const loading=panel.querySelector('.hl-chat-loading');
+let iframe=null,timeout=0;
+function visible(){return link.isConnected&&!!link.getClientRects().length&&getComputedStyle(link).visibility!=='hidden'&&!document.hidden}
+function close(focus=false){
+ if(iframe){iframe.remove();iframe=null}
+ clearTimeout(timeout);panel.hidden=true;link.setAttribute('aria-expanded','false');
+ if(focus&&visible())link.focus({preventScroll:true});
+}
+function open(){
+ if(!visible()||iframe)return;
+ panel.hidden=false;loading.hidden=false;loading.querySelector('span').textContent='チャットを読み込んでいます…';
+ iframe=document.createElement('iframe');iframe.title='オープンチャット';iframe.referrerPolicy='no-referrer';iframe.src=base+'&embed=1';
+ panel.insertBefore(iframe,loading);link.setAttribute('aria-expanded','true');
+ timeout=setTimeout(()=>{if(iframe){loading.querySelector('span').textContent='接続に時間がかかっています。別画面でも開けます。'}},10000);
+}
+link.setAttribute('aria-controls',panel.id);link.setAttribute('aria-expanded','false');
+link.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(iframe)close(true);else open()});
+panel.querySelector('.hl-chat-close').addEventListener('click',()=>close(true));
+window.addEventListener('message',e=>{
+ if(!iframe||panel.hidden||!e.data||e.data.type!=='hiblink-chat-ready-v1'||e.data.room!==room||typeof e.data.nonce!=='string'||!/^[-a-zA-Z0-9_]{16,80}$/.test(e.data.nonce)||!e.source)return;
+ if(!/^https:\/\/(?:[a-z0-9-]+\.)?googleusercontent\.com$/i.test(e.origin))return;
+ e.source.postMessage({type:'hiblink-chat-ack-v1',room,nonce:e.data.nonce},e.origin);
+ loading.hidden=true;clearTimeout(timeout);
+});
+const check=()=>{if(iframe&&!visible())close()};
+const obs=new MutationObserver(check);
+for(let n=link;n;n=n.parentElement)obs.observe(n,{attributes:true,attributeFilter:['class','hidden','style','aria-hidden']});
+window.addEventListener('hashchange',check);window.addEventListener('popstate',check);window.addEventListener('pagehide',()=>close());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)close()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&iframe){e.preventDefault();close(true)}});
+})();
+</script>
 </body>
 </html>
