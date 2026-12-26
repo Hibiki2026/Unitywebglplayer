@@ -867,8 +867,20 @@ const gameToggle=toolbar?document.createElement('button'):null;
 if(gameToggle){gameToggle.type='button';gameToggle.id='hiblink-chat-toggle';gameToggle.textContent='💬 チャット';gameToggle.setAttribute('aria-controls',panel.id);gameToggle.setAttribute('aria-expanded','false');toolbar.append(gameToggle);gameToggle.addEventListener('click',()=>{if(iframe)close(true);else open()});}
 let iframe=null,timeout=0,sessionSource=null,sessionOrigin='',sessionNonce='';
 const sessionKey='hl-chat-account-session-v2';
-function savedAccount(){try{return localStorage.getItem(sessionKey)||''}catch(e){return ''}}
-function persistAccount(value){try{if(value)localStorage.setItem(sessionKey,value);else localStorage.removeItem(sessionKey)}catch(e){}}
+// First-party login storage; do not depend on Google iframe storage.
+let sessionCache=null;
+function chatIdb(action,value){return new Promise(resolve=>{
+ let settled=false,db=null;const finish=v=>{if(settled)return;settled=true;clearTimeout(timer);try{db?.close()}catch(e){}resolve(v)};
+ const timer=setTimeout(()=>finish(action==='get'?null:false),900);
+ try{const req=indexedDB.open('hiblink-chat-session-v3',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('session'))req.result.createObjectStore('session')};
+ req.onerror=()=>finish(action==='get'?null:false);req.onblocked=()=>finish(action==='get'?null:false);
+ req.onsuccess=()=>{db=req.result;if(settled){db.close();return}try{const tx=db.transaction('session',action==='get'?'readonly':'readwrite'),store=tx.objectStore('session');let result=null;if(action==='get'){const q=store.get('token');q.onsuccess=()=>{result=typeof q.result==='string'?q.result:null}}else store.put(value,'token');tx.oncomplete=()=>finish(action==='get'?result:true);tx.onerror=tx.onabort=()=>finish(action==='get'?null:false)}catch(e){finish(action==='get'?null:false)}}
+ }catch(e){finish(action==='get'?null:false)}
+})}
+async function savedAccount(){if(sessionCache!==null)return sessionCache;try{const v=localStorage.getItem(sessionKey);if(v!==null)return sessionCache=v}catch(e){}const v=await chatIdb('get');if(sessionCache!==null)return sessionCache;return sessionCache=v||''}
+async function persistAccount(value){sessionCache=value;let ok=false;try{localStorage.setItem(sessionKey,value);ok=localStorage.getItem(sessionKey)===value}catch(e){}
+ const extra=chatIdb('put',value);if(ok){extra.catch(()=>{});return true}return await extra}
+window.addEventListener('storage',e=>{if(e.key===sessionKey||e.key===null)sessionCache=e.newValue||''});
 function fromChat(source){try{for(let i=0;i<8&&source;i++){if(source===iframe?.contentWindow)return true;if(source===window||source===source.parent)return false;source=source.parent}}catch(e){}return false}
 function visible(el){return !!el&&el.isConnected&&!!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'&&!document.hidden}
 function expanded(value){link.setAttribute('aria-expanded',String(value));if(gameToggle){gameToggle.setAttribute('aria-expanded',String(value));gameToggle.textContent=value?'💬 閉じる':'💬 チャット'}document.documentElement.classList.toggle('hl-chat-split',value)}
@@ -894,12 +906,15 @@ window.addEventListener('message',e=>{
  if(e.data.type==='hiblink-chat-session-v2'){
   if(e.source!==sessionSource||e.origin!==sessionOrigin||e.data.nonce!==sessionNonce||typeof e.data.token!=='string'||e.data.token.length>600)return;
   if(e.data.token&&!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(e.data.token))return;
-  persistAccount(e.data.token);return;
+  const source=e.source,origin=e.origin,nonce=e.data.nonce,requestId=e.data.requestId;
+  persistAccount(e.data.token).then(ok=>{if(iframe&&source===sessionSource&&origin===sessionOrigin&&nonce===sessionNonce&&typeof requestId==='string'&&/^[-a-zA-Z0-9_]{16,80}$/.test(requestId))source.postMessage({type:'hiblink-chat-session-saved-v3',room,nonce,requestId,persisted:ok},origin)});return;
  }
  if(e.data.type!=='hiblink-chat-ready-v1'||typeof e.data.nonce!=='string'||!/^[-a-zA-Z0-9_]{16,80}$/.test(e.data.nonce))return;
  sessionSource=e.source;sessionOrigin=e.origin;sessionNonce=e.data.nonce;
- e.source.postMessage({type:'hiblink-chat-ack-v1',room,nonce:e.data.nonce,accountToken:savedAccount()},e.origin);
- loading.hidden=true;clearTimeout(timeout);
+ const source=e.source,origin=e.origin,nonce=e.data.nonce;
+ savedAccount().then(accountToken=>{if(!iframe||source!==sessionSource||origin!==sessionOrigin||nonce!==sessionNonce)return;
+  source.postMessage({type:'hiblink-chat-ack-v1',room,nonce,accountToken},origin);loading.hidden=true;clearTimeout(timeout);
+ });
 });
 // Keep the same chat iframe through a game launch; native fullscreen deliberately restores full width.
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement&&iframe)close()});
