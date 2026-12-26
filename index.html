@@ -828,6 +828,26 @@ document.addEventListener("visibilitychange", () => {
 #hiblink-chat-panel .hl-chat-loading[hidden]{display:none}
 #hiblink-chat-panel .hl-chat-loading a{color:#b9d8ff}
 @media(max-width:480px){#hiblink-chat-panel{right:4px;top:max(4px,env(safe-area-inset-top));bottom:max(4px,env(safe-area-inset-bottom));width:calc(100vw - 8px);border-radius:12px}}
+
+/* hiblink-chat-split-v2: reserve real layout width, never scale the game's pixels. */
+html.hl-chat-split{--hl-chat-width:clamp(240px,32vw,390px);--hl-chat-space:calc(var(--hl-chat-width) + 12px);overflow-x:hidden}
+html.hl-chat-split body{width:calc(100% - var(--hl-chat-space));max-width:none;margin-right:var(--hl-chat-space)}
+html.hl-chat-split #hiblink-chat-panel{width:var(--hl-chat-width);right:6px;top:max(6px,env(safe-area-inset-top));bottom:max(6px,env(safe-area-inset-bottom));border-radius:12px}
+html.hl-chat-split #player,html.hl-chat-split #hub-player,html.hl-chat-split .hub-running .hub-lobby,html.hl-chat-split #hub-fx{right:var(--hl-chat-space);width:auto;min-width:0}
+html.hl-chat-split #stage,html.hl-chat-split #hub-stage{min-width:0;overflow:hidden}
+html.hl-chat-split #stage>iframe,html.hl-chat-split #hub-stage>iframe{width:100%;max-width:100%}
+html.hl-chat-split #player .toolbar,html.hl-chat-split #hub-player .player-toolbar{flex-wrap:wrap;gap:5px;min-width:0;padding-inline:6px}
+html.hl-chat-split #gameTitle,html.hl-chat-split #hub-game-title{min-width:0;overflow-wrap:anywhere}
+html.hl-chat-split #lobby .grid,html.hl-chat-split #hub-lobby .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+#hiblink-chat-toggle{white-space:nowrap;min-height:36px;border-color:#527e79}
+@media(max-width:700px){html.hl-chat-split{--hl-chat-width:42vw;--hl-chat-space:calc(var(--hl-chat-width) + 8px)}html.hl-chat-split #hiblink-chat-panel{right:4px;top:4px;bottom:4px}
+html.hl-chat-split #hiblink-chat-panel .hl-chat-head{padding:5px;gap:3px;flex-wrap:wrap}
+html.hl-chat-split #hiblink-chat-panel .hl-chat-title{font-size:12px;min-width:0}
+html.hl-chat-split #hiblink-chat-panel .hl-chat-open{font-size:11px;min-height:30px;padding:4px 5px}
+html.hl-chat-split #hiblink-chat-panel .hl-chat-close{min-height:32px;min-width:32px;padding:3px}
+html.hl-chat-split #hiblink-chat-panel .hl-chat-loading{inset:80px 0 0}
+html.hl-chat-split #player .toolbar button,html.hl-chat-split #hub-player .player-toolbar button{padding:6px;font-size:11px}
+}
 </style>
 <script>
 (function(){
@@ -842,18 +862,23 @@ panel.innerHTML='<div class="hl-chat-head"><span class="hl-chat-title">💬 オ�
 panel.querySelectorAll('a').forEach(a=>a.href=base);
 document.body.append(panel);
 const loading=panel.querySelector('.hl-chat-loading');
+const toolbar=document.querySelector(room==='mini'?'#player .toolbar':room==='workshop'?'#hub-player .player-toolbar':'#hiblink-no-toolbar');
+const gameToggle=toolbar?document.createElement('button'):null;
+if(gameToggle){gameToggle.type='button';gameToggle.id='hiblink-chat-toggle';gameToggle.textContent='💬 チャット';gameToggle.setAttribute('aria-controls',panel.id);gameToggle.setAttribute('aria-expanded','false');toolbar.append(gameToggle);gameToggle.addEventListener('click',()=>{if(iframe)close(true);else open()});}
 let iframe=null,timeout=0;
-function visible(){return link.isConnected&&!!link.getClientRects().length&&getComputedStyle(link).visibility!=='hidden'&&!document.hidden}
+function visible(el){return !!el&&el.isConnected&&!!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'&&!document.hidden}
+function expanded(value){link.setAttribute('aria-expanded',String(value));if(gameToggle){gameToggle.setAttribute('aria-expanded',String(value));gameToggle.textContent=value?'💬 閉じる':'💬 チャット'}document.documentElement.classList.toggle('hl-chat-split',value)}
 function close(focus=false){
  if(iframe){iframe.remove();iframe=null}
- clearTimeout(timeout);panel.hidden=true;link.setAttribute('aria-expanded','false');
- if(focus&&visible())link.focus({preventScroll:true});
+ clearTimeout(timeout);panel.hidden=true;expanded(false);
+ if(focus){const target=visible(gameToggle)?gameToggle:visible(link)?link:null;target?.focus({preventScroll:true})}
 }
 function open(){
- if(!visible()||iframe)return;
+ if((!visible(link)&&!visible(gameToggle))||iframe)return;
+ if(document.fullscreenElement){document.exitFullscreen?.().then(open).catch(()=>{});return}
  panel.hidden=false;loading.hidden=false;loading.querySelector('span').textContent='チャットを読み込んでいます…';
  iframe=document.createElement('iframe');iframe.title='オープンチャット';iframe.referrerPolicy='no-referrer';iframe.src=base+'&embed=1';
- panel.insertBefore(iframe,loading);link.setAttribute('aria-expanded','true');
+ panel.insertBefore(iframe,loading);expanded(true);
  timeout=setTimeout(()=>{if(iframe){loading.querySelector('span').textContent='接続に時間がかかっています。別画面でも開けます。'}},10000);
 }
 link.setAttribute('aria-controls',panel.id);link.setAttribute('aria-expanded','false');
@@ -865,10 +890,9 @@ window.addEventListener('message',e=>{
  e.source.postMessage({type:'hiblink-chat-ack-v1',room,nonce:e.data.nonce},e.origin);
  loading.hidden=true;clearTimeout(timeout);
 });
-const check=()=>{if(iframe&&!visible())close()};
-const obs=new MutationObserver(check);
-for(let n=link;n;n=n.parentElement)obs.observe(n,{attributes:true,attributeFilter:['class','hidden','style','aria-hidden']});
-window.addEventListener('hashchange',check);window.addEventListener('popstate',check);window.addEventListener('pagehide',()=>close());
+// Keep the same chat iframe through a game launch; native fullscreen deliberately restores full width.
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement&&iframe)close()});
+window.addEventListener('pagehide',()=>close());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)close()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&iframe){e.preventDefault();close(true)}});
 })();
