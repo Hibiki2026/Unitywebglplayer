@@ -865,11 +865,15 @@ const loading=panel.querySelector('.hl-chat-loading');
 const toolbar=document.querySelector(room==='mini'?'#player .toolbar':room==='workshop'?'#hub-player .player-toolbar':'#hiblink-no-toolbar');
 const gameToggle=toolbar?document.createElement('button'):null;
 if(gameToggle){gameToggle.type='button';gameToggle.id='hiblink-chat-toggle';gameToggle.textContent='💬 チャット';gameToggle.setAttribute('aria-controls',panel.id);gameToggle.setAttribute('aria-expanded','false');toolbar.append(gameToggle);gameToggle.addEventListener('click',()=>{if(iframe)close(true);else open()});}
-let iframe=null,timeout=0;
+let iframe=null,timeout=0,sessionSource=null,sessionOrigin='',sessionNonce='';
+const sessionKey='hl-chat-account-session-v2';
+function savedAccount(){try{return localStorage.getItem(sessionKey)||''}catch(e){return ''}}
+function persistAccount(value){try{if(value)localStorage.setItem(sessionKey,value);else localStorage.removeItem(sessionKey)}catch(e){}}
+function fromChat(source){try{for(let i=0;i<8&&source;i++){if(source===iframe?.contentWindow)return true;if(source===window||source===source.parent)return false;source=source.parent}}catch(e){}return false}
 function visible(el){return !!el&&el.isConnected&&!!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'&&!document.hidden}
 function expanded(value){link.setAttribute('aria-expanded',String(value));if(gameToggle){gameToggle.setAttribute('aria-expanded',String(value));gameToggle.textContent=value?'💬 閉じる':'💬 チャット'}document.documentElement.classList.toggle('hl-chat-split',value)}
 function close(focus=false){
- if(iframe){iframe.remove();iframe=null}
+ if(iframe){iframe.remove();iframe=null}sessionSource=null;sessionOrigin='';sessionNonce='';
  clearTimeout(timeout);panel.hidden=true;expanded(false);
  if(focus){const target=visible(gameToggle)?gameToggle:visible(link)?link:null;target?.focus({preventScroll:true})}
 }
@@ -885,15 +889,22 @@ link.setAttribute('aria-controls',panel.id);link.setAttribute('aria-expanded','f
 link.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(iframe)close(true);else open()});
 panel.querySelector('.hl-chat-close').addEventListener('click',()=>close(true));
 window.addEventListener('message',e=>{
- if(!iframe||panel.hidden||!e.data||e.data.type!=='hiblink-chat-ready-v1'||e.data.room!==room||typeof e.data.nonce!=='string'||!/^[-a-zA-Z0-9_]{16,80}$/.test(e.data.nonce)||!e.source)return;
+ if(!iframe||panel.hidden||!e.data||e.data.room!==room||!e.source||!fromChat(e.source))return;
  if(!/^https:\/\/(?:[a-z0-9-]+\.)?googleusercontent\.com$/i.test(e.origin))return;
- e.source.postMessage({type:'hiblink-chat-ack-v1',room,nonce:e.data.nonce},e.origin);
+ if(e.data.type==='hiblink-chat-session-v2'){
+  if(e.source!==sessionSource||e.origin!==sessionOrigin||e.data.nonce!==sessionNonce||typeof e.data.token!=='string'||e.data.token.length>600)return;
+  if(e.data.token&&!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(e.data.token))return;
+  persistAccount(e.data.token);return;
+ }
+ if(e.data.type!=='hiblink-chat-ready-v1'||typeof e.data.nonce!=='string'||!/^[-a-zA-Z0-9_]{16,80}$/.test(e.data.nonce))return;
+ sessionSource=e.source;sessionOrigin=e.origin;sessionNonce=e.data.nonce;
+ e.source.postMessage({type:'hiblink-chat-ack-v1',room,nonce:e.data.nonce,accountToken:savedAccount()},e.origin);
  loading.hidden=true;clearTimeout(timeout);
 });
 // Keep the same chat iframe through a game launch; native fullscreen deliberately restores full width.
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement&&iframe)close()});
 window.addEventListener('pagehide',()=>close());
-document.addEventListener('visibilitychange',()=>{if(document.hidden)close()});
+// Keep panel and chat draft when switching browser tabs; GAS pauses polling while hidden.
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&iframe){e.preventDefault();close(true)}});
 })();
 </script>
